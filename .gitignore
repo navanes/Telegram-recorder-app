@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.DS_Store
+telegram-recorder-pages.zip
+
+# Local credentials and deployment state
+.env
+.env.*
+!.env.example
+.dev.vars
+.wrangler/

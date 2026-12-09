@@ -1,0 +1,4 @@
+export interface Draft { mode: 'audio'|'video'; chunks: Blob[]; seconds: number; date: number }
+const db = new Promise<IDBDatabase>((resolve,reject)=>{const r=indexedDB.open('note-studio',1);r.onupgradeneeded=()=>r.result.createObjectStore('draft');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+export async function saved():Promise<Draft|undefined>{const d=await db;return new Promise((res,rej)=>{const r=d.transaction('draft').objectStore('draft').get('current');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+export async function save(draft?:Draft){const d=await db;await new Promise<void>((res,rej)=>{const t=d.transaction('draft','readwrite');const s=t.objectStore('draft');if(draft)s.put(draft,'current');else s.delete('current');t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});}

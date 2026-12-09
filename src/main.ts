@@ -1,0 +1,124 @@
+import './style.css';
+import {editBuffer, wav, type Edit} from './audio';
+import {save,saved} from './storage';
+import {clampRange, validRange, rangeAfterEdit, formatTime, type TimeRange} from './selection';
+
+const $=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
+document.querySelector('#app')!.innerHTML=`<header><span class="logo">◉</span><div><strong>Note Studio</strong><small>Record a thought. Make it yours.</small></div><span class="private">ON DEVICE</span></header>
+<main><nav aria-label="Recording mode"><button id="audioMode" class="selected">Voice</button><button id="videoMode">Video note <small>60s</small></button></nav>
+<section class="studio"><div class="eyebrow" id="state" role="status">READY WHEN YOU ARE</div><h1 id="timer">00:00.0</h1><p id="hint">A little space for your next thought.</p><video id="live" muted playsinline class="round" hidden></video><canvas id="wave" width="720" height="110" aria-label="Audio waveform"></canvas><div class="controls"><button id="record" class="primary">● Record</button><button id="pause" disabled>Pause</button><button id="stop" disabled>■ Stop</button></div></section>
+<p id="message" role="status" aria-live="polite">Microphone access is requested only when you tap Record.</p>
+<section id="editor" hidden><div class="sectionTitle"><h2>Your recording</h2><button id="delete" class="danger">Delete</button></div><video id="preview" controls playsinline></video><button id="play">▶ Play / pause</button><div id="editTools"><h3>1. Select start and end</h3><p class="subtle">Move the sliders or enter seconds. You can also pause playback at a boundary and mark it below.</p><div class="editActions"><button id="markStart">Set start here</button><button id="markEnd">Set end here</button><button id="playRange">Play selection</button></div><p id="selectionSummary" role="status" class="subtle">Choose the start and end of the section to edit.</p><div class="rangeLabels"><label>Start <input id="start" type="number" min="0" step="0.01" value="0"> seconds</label><label>End <input id="end" type="number" min="0" step="0.01" value="0"> seconds</label></div><label class="sliderLabel">Selection start<input id="startRange" type="range" min="0" step="0.01" value="0"></label><label class="sliderLabel">Selection end<input id="endRange" type="range" min="0" step="0.01" value="0"></label><h3>2. Apply an edit</h3><div class="editActions" role="group" aria-label="Range edit action"><button id="cut" aria-pressed="false">Delete</button><button id="mute" aria-pressed="false">Mute</button><button id="beep" aria-pressed="false">Beep</button></div><p id="activeAction" class="subtle" role="status">Choose a range first, then tap Delete, Mute, or Beep.</p><div class="editActions"><button id="undo" disabled>Undo last edit</button><button id="discard" disabled>Discard edits</button></div><p class="subtle" id="editHint">Edits stay on this device. Preview before exporting.</p></div><div class="export"><h3>Take it with you</h3><p id="format"></p><button id="download" class="primary">Download file</button><button id="share">Share file…</button><p class="subtle">In Telegram, open a chat → attachment → File, then select the downloaded file. Native voice and video-note bubbles are not guaranteed.</p></div></section>
+<aside><strong>Private by default</strong><p>No uploads, accounts, or analytics. Original recording chunks are saved locally when possible. Closing, calls, storage limits, or a suspended web view can lose the latest chunk or leave an unplayable partial file. Audio edits are kept in memory; export them before leaving.</p><button id="clear">Clear saved recovery data</button></aside><footer>Made for the moments between messages.</footer></main>`;
+let mode:'audio'|'video'='audio', recorder:MediaRecorder|undefined, stream:MediaStream|undefined, ctx:AudioContext|undefined;
+let chunks:Blob[]=[], original:Blob|undefined, output:Blob|undefined, buffer:AudioBuffer|undefined, initial:AudioBuffer|undefined, history:{buffer:AudioBuffer;range:TimeRange}[]=[];
+let seconds=0,last=0, active=false,busy=true, previewURL='',liveRAF=0,analyser:AnalyserNode|undefined, micSource:MediaStreamAudioSourceNode|undefined, canvasStream:MediaStream|undefined;
+let persist=Promise.resolve();
+let activeAction:Edit|undefined;
+const editButtons:{id:string;kind:Edit;label:string}[]=[{id:'cut',kind:'delete',label:'Delete'},{id:'mute',kind:'mute',label:'Mute'},{id:'beep',kind:'beep',label:'Beep'}];
+function showActiveAction(){
+  for(const {id,kind} of editButtons){
+    $(id).classList.toggle('activeEdit',activeAction===kind);
+    $(id).setAttribute('aria-pressed',String(activeAction===kind));
+  }
+  const selected=editButtons.find(action=>action.kind===activeAction);
+  $('activeAction').textContent=selected
+    ? `${selected.label} selected. Choose a range, then tap ${selected.label} to apply it. Changing the range does not edit the recording.`
+    : 'Choose a range first, then tap Delete, Mute, or Beep.';
+}
+const preview=$<HTMLVideoElement>('preview'),live=$<HTMLVideoElement>('live'), wave=$<HTMLCanvasElement>('wave');
+const message=(s:string)=>{$('message').textContent=s;};
+const context=()=>ctx??=new AudioContext();
+function mime(video:boolean){return (video?['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/webm;codecs=vp8,opus','video/mp4','video/webm']:['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus']).find(t=>MediaRecorder.isTypeSupported(t));}
+function checkpoint(){const draft={mode,chunks:[...chunks],seconds,date:Date.now()};persist=persist.then(()=>save(draft)).catch(()=>message('Local recovery storage failed. Keep this page open and export before leaving.'));}
+function clock(){if(active&&analyser)draw();if(active){const now=performance.now();seconds+=(now-last)/1000;last=now;if(mode==='video'&&seconds>=60){seconds=60;stop();}}$('timer').textContent=`${String(Math.floor(seconds/60)).padStart(2,'0')}:${(seconds%60).toFixed(1).padStart(4,'0')}`;}
+setInterval(clock,100);
+function controls(){showActiveAction();const recording=!!recorder&&recorder.state!=='inactive';for(const id of ['audioMode','videoMode','record'])$<HTMLButtonElement>(id).disabled=recording||busy;$<HTMLButtonElement>('pause').disabled=!recording||busy;$<HTMLButtonElement>('stop').disabled=!recording||busy;$('pause').textContent=recorder?.state==='paused'?'Resume':'Pause';$('state').textContent=busy?'PROCESSING LOCALLY':recording?(active?'RECORDING':'PAUSED'):original?'READY TO PREVIEW':'READY WHEN YOU ARE';for(const id of ['delete','clear','cut','mute','beep','undo','discard','download','share','play','markStart','markEnd','playRange'])$<HTMLButtonElement>(id).disabled=recording||busy; $<HTMLButtonElement>('undo').disabled=recording||busy||!history.length;$<HTMLButtonElement>('discard').disabled=recording||busy||buffer===initial;for(const id of ['cut','mute','beep','playRange'])$<HTMLButtonElement>(id).disabled=recording||busy||!buffer||!validRange(readRange(),buffer.duration);for(const id of ['start','end','startRange','endRange'])$<HTMLInputElement>(id).disabled=recording||busy;}
+function release(){cancelAnimationFrame(liveRAF);stream?.getTracks().forEach(t=>t.stop());canvasStream?.getTracks().forEach(t=>t.stop());live.srcObject=null;live.hidden=true;micSource?.disconnect();analyser?.disconnect();analyser=undefined;}
+function draw(){const c=wave.getContext('2d')!;c.clearRect(0,0,720,110);if(buffer){const a=Number($<HTMLInputElement>('start').value),b=Number($<HTMLInputElement>('end').value);c.fillStyle='#7de2bc22';c.fillRect(a/buffer.duration*720,0,(b-a)/buffer.duration*720,110);}c.fillStyle='#7de2bc';let data=buffer?.getChannelData(0);if(active&&analyser){data=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(data as Float32Array<ArrayBuffer>);}for(let x=0;x<180;x++){let peak=.025;if(data){const step=Math.max(1,Math.floor(data.length/180));for(let i=x*step;i<Math.min(data.length,(x+1)*step);i++)peak=Math.max(peak,Math.abs(data[i]));}c.fillRect(x*4,55-peak*48,2,Math.max(2,peak*96));}}
+function setOutput(blob:Blob){previewEnd=undefined;output=blob;if(previewURL)URL.revokeObjectURL(previewURL);previewURL=URL.createObjectURL(blob);preview.src=previewURL;preview.className=mode==='video'?'round':'audioPlayer';$('format').textContent=mode==='audio'?`Regular audio file · ${blob.type}. Not a verified Telegram voice message.`:`Regular square video · ${blob.type}. Video-note length, but not a verified native Telegram video note.`;}
+function readRange():TimeRange {
+  const start=$<HTMLInputElement>('start'), end=$<HTMLInputElement>('end');
+  return {start:start.value === '' ? NaN : start.valueAsNumber,end:end.value === '' ? NaN : end.valueAsNumber};
+}
+function selection(){
+  const range=readRange();
+  if(!buffer||!validRange(range,buffer.duration))throw new Error('Choose a section first: end must be after start and within the recording.');
+  return [range.start,Math.min(range.end,buffer.duration)];
+}
+function selectionChanged(){
+  const range=readRange();
+  $('selectionSummary').textContent=buffer&&validRange(range,buffer.duration)
+    ? `Selected ${formatTime(range.start)} → ${formatTime(range.end)} · ${formatTime(range.end-range.start)} long`
+    : 'No section selected. Set an end time after the start time to enable editing.';
+  draw();controls();
+}
+function ranges(range:TimeRange={start:0,end:0}){
+  const d=buffer?.duration??seconds, next=clampRange(range,d);
+  for(const id of ['start','end','startRange','endRange'])$<HTMLInputElement>(id).max=String(d);
+  for(const key of ['start','end'] as const)for(const suffix of ['', 'Range'])$<HTMLInputElement>(key+suffix).value=String(next[key]);
+  selectionChanged();
+}
+async function load(blob:Blob){busy=true;controls();original=blob;activeAction=undefined;$('editor').hidden=false;buffer=initial=undefined;history=[];setOutput(blob);try{buffer=initial=await context().decodeAudioData(await blob.arrayBuffer());seconds=buffer.duration;if(mode==='audio')setOutput(wav(buffer));$('editTools').hidden=false;$('cut').hidden=$('mute').hidden=mode==='video';$('editHint').textContent=mode==='video'?'Beep replaces only the selected audio. Picture is preserved by local real-time re-encoding; keep this page visible during export.':'Sample-based edits; audio exports as uncompressed WAV.';}catch{$('editTools').hidden=true;message('Recording is available to preview/export. This browser cannot decode its audio for editing. Try an external browser; partial recovery files may be unplayable.');}ranges();clock();busy=false;controls();}
+async function record(){if(original&&!confirm('Start a new recording? This replaces the current recording and recovery data.'))return;busy=true;controls();try{if(!isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw new Error('Recording needs HTTPS (or localhost), microphone/camera access, and MediaRecorder. Try a recent external browser.');const type=mime(mode==='video');if(!type)throw new Error('No supported recording codec on this device. Try a recent external browser.');await context().resume();stream=await navigator.mediaDevices.getUserMedia({audio:true,video:mode==='video'?{facingMode:'user',width:{ideal:720},height:{ideal:720}}:false});analyser=context().createAnalyser();analyser.fftSize=2048;micSource=context().createMediaStreamSource(stream);micSource.connect(analyser);let source=stream;if(mode==='video'){live.srcObject=stream;live.hidden=false;await live.play();const canvas=document.createElement('canvas');canvas.width=canvas.height=480;if(!canvas.captureStream)throw new Error('Square video recording is unavailable in this browser. Try another browser.');const paint=()=>{const w=live.videoWidth,h=live.videoHeight,s=Math.min(w,h);if(s)canvas.getContext('2d')!.drawImage(live,(w-s)/2,(h-s)/2,s,s,0,0,480,480);liveRAF=requestAnimationFrame(paint);};paint();canvasStream=canvas.captureStream(30);source=new MediaStream([...canvasStream.getVideoTracks(),...stream.getAudioTracks()]);}
+recorder=new MediaRecorder(source,{mimeType:type});chunks=[];seconds=0;buffer=initial=undefined;original=output=undefined;history=[];$('editor').hidden=true;await persist;await save().catch(()=>message('Local recovery unavailable; export before leaving.'));recorder.ondataavailable=e=>{if(e.data.size){chunks.push(e.data);checkpoint();}};recorder.onstop=()=>{active=false;release();const blob=new Blob(chunks,{type:recorder!.mimeType});checkpoint();if(blob.size)void load(blob);else {busy=false;message('No media was captured. Check permissions and try again.');}controls();};recorder.onerror=()=>{message('Recording interrupted. Captured chunks are being retained; preview/export what is available.');stop();};for(const track of stream.getTracks()){track.onended=()=>{message('Microphone or camera stopped. Captured content is retained. Stop to preview, then start again when access returns.');stop();};track.onmute=()=>{if(active)pause();message('Input interrupted. Recording paused; check your microphone/camera before resuming.');};}recorder.start(1000);active=true;last=performance.now();message(mode==='video'?'Video-note mode · square crop · automatically stops at 60 seconds.':'Recording locally. Pause whenever you need.');draw();}catch(e){release();message(error(e));}finally{busy=false;controls();}}
+function error(e:unknown){return e instanceof Error?`${e.name === 'NotAllowedError'?'Permission denied. Allow microphone/camera in device settings, then try again.':e.message}`:String(e);}
+function pause(){if(!recorder||recorder.state==='inactive')return;if(recorder.state==='recording'){clock();active=false;recorder.pause();recorder.requestData();checkpoint();}else{if(stream?.getTracks().some(t=>t.readyState==='ended')){message('Input ended. Stop and start a new recording.');return;}recorder.resume();last=performance.now();active=true;}controls();}
+function stop(){if(recorder&&recorder.state!=='inactive'){active=false;busy=true;recorder.stop();controls();}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&active){pause();message('App backgrounded: recording paused. Return and tap Resume. Latest unsaved chunks may be lost if the app is closed.');}});
+window.addEventListener('pagehide',()=>{if(recorder&&recorder.state!=='inactive')stop();});
+window.addEventListener('beforeunload',e=>{if(active||busy||buffer!==initial){e.preventDefault();}});
+async function renderVideo(audio:AudioBuffer):Promise<Blob>{
+ preview.pause();
+ if(!original)throw new Error('No original video.');if(document.hidden)throw new Error('Keep this page visible during export.');const type=mime(true);if(!type)throw new Error('Video export codec unavailable.');
+ const v=document.createElement('video');v.playsInline=true;v.muted=true;v.src=URL.createObjectURL(original);const canvas=document.createElement('canvas');canvas.width=canvas.height=480;let source:AudioBufferSourceNode|undefined,capture:MediaStream|undefined,r:MediaRecorder|undefined,raf=0,timeout=0;let unlisten=()=>{};
+ try{await new Promise<void>((res,rej)=>{v.onloadeddata=()=>res();v.onerror=()=>rej(new Error('Cannot decode video.'));});if(!canvas.captureStream)throw new Error('Canvas recording unavailable.');await context().resume();capture=canvas.captureStream(30);const dest=context().createMediaStreamDestination();source=context().createBufferSource();source.buffer=audio;source.connect(dest);r=new MediaRecorder(new MediaStream([...capture.getVideoTracks(),...dest.stream.getAudioTracks()]),{mimeType:type});const parts:Blob[]=[];
+ return await new Promise<Blob>((res,rej)=>{let failed=false;const fail=()=>{failed=true;v.pause();try{source?.stop();}catch{}if(r?.state!=='inactive')r?.stop();rej(new Error('Export interrupted. Original and edits retained. Keep this page visible and retry.'));};const hidden=()=>{if(document.hidden)fail();};document.addEventListener('visibilitychange',hidden);unlisten=()=>document.removeEventListener('visibilitychange',hidden);r!.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};r!.onerror=fail;r!.onstop=()=>{if(!failed)res(new Blob(parts,{type:r!.mimeType}));};const paint=()=>{canvas.getContext('2d')!.drawImage(v,0,0,480,480);raf=requestAnimationFrame(paint);};v.onended=()=>{try{source?.stop();}catch{}if(r!.state!=='inactive')r!.stop();};v.onerror=fail;timeout=window.setTimeout(fail,(audio.duration+20)*1000);v.play().then(()=>{paint();r!.start(500);source!.start();}).catch(fail);});
+ }finally{unlisten();clearTimeout(timeout);cancelAnimationFrame(raf);v.pause();capture?.getTracks().forEach(t=>t.stop());source?.disconnect();URL.revokeObjectURL(v.src);}
+}
+async function edit(kind:Edit){
+  try{
+    const [a,b]=selection();if(!buffer)return;
+    const selected={start:a,end:b};
+    preview.pause();
+    if(kind==='delete'&&b-a>=buffer.duration-.001&&!confirm('Delete the selected section, which covers almost the entire recording?'))return;
+    const next=editBuffer(context(),buffer,a,b,kind);busy=true;controls();
+    const blob=mode==='audio'?wav(next):await renderVideo(next);
+    history=[{buffer,range:selected}];activeAction=kind;buffer=next;setOutput(blob);
+    ranges(rangeAfterEdit(selected,kind,next.duration));
+    message(`${kind==='beep'?'Beeped':kind==='mute'?'Muted':'Deleted'} ${formatTime(a)} → ${formatTime(b)}. ${kind==='delete'?'Choose a new section for another edit.':'The selection is unchanged; Play selection to check it.'}`);
+  }catch(e){message(error(e));}finally{busy=false;controls();}
+}
+async function restore(target:AudioBuffer, range:TimeRange){
+  busy=true;controls();try{
+    const blob=target===initial&&mode==='video'?original!:mode==='audio'?wav(target):await renderVideo(target);
+    buffer=target;setOutput(blob);ranges(range);return true;
+  }catch(e){message(error(e));return false;}finally{busy=false;controls();}
+}
+$('record').onclick=()=>void record();$('pause').onclick=pause;$('stop').onclick=stop;
+for(const m of ['audio','video'] as const)$(m+'Mode').onclick=async()=>{if(mode===m)return;if(original&&!confirm('Switch mode and replace this recording? Export it first if needed.'))return;await reset();mode=m;$('audioMode').classList.toggle('selected',m==='audio');$('videoMode').classList.toggle('selected',m==='video');$('hint').textContent=m==='audio'?'A little space for your next thought.':'A square frame. A minute to say it.';message(m==='audio'?'Microphone permission only after Record.':'Camera and microphone permission only after Record. Maximum 60 seconds.');};
+for(const id of ['start','end'])for(const suffix of ['', 'Range'])$<HTMLInputElement>(id+suffix).oninput=()=>{$<HTMLInputElement>(id+(suffix?'':'Range')).value=$<HTMLInputElement>(id+suffix).value;selectionChanged();};
+$('cut').onclick=()=>void edit('delete');$('mute').onclick=()=>void edit('mute');$('beep').onclick=()=>void edit('beep');
+$('undo').onclick=async()=>{const target=history.at(-1);if(target&&await restore(target.buffer,target.range)){history.pop();controls();}};
+$('discard').onclick=async()=>{if(initial&&confirm('Discard all edits?')&&await restore(initial,readRange())){history=[];controls();}};
+let previewEnd:number|undefined;
+preview.addEventListener('timeupdate',()=>{if(previewEnd!==undefined&&preview.currentTime>=previewEnd){preview.pause();previewEnd=undefined;}});
+function markBoundary(key:'start'|'end'){
+  if(!buffer)return;
+  const time=Math.min(buffer.duration,Math.round(preview.currentTime*100)/100);
+  $<HTMLInputElement>(key).value=$<HTMLInputElement>(key+'Range').value=String(time);
+  selectionChanged();
+}
+$('markStart').onclick=()=>markBoundary('start');
+$('markEnd').onclick=()=>markBoundary('end');
+$('playRange').onclick=()=>{try{const [a,b]=selection();preview.currentTime=a;previewEnd=b;void preview.play().catch(e=>message(error(e)));}catch(e){message(error(e));}};
+$('play').onclick=()=>{previewEnd=undefined;if(preview.paused)void preview.play().catch(e=>message(error(e)));else preview.pause();};
+async function reset(){preview.pause();await persist;await save().catch(()=>message('Could not clear recovery storage. Use browser site settings to clear this site’s data.'));original=output=undefined;activeAction=undefined;buffer=initial=undefined;history=[];chunks=[];seconds=0;if(previewURL)URL.revokeObjectURL(previewURL);preview.removeAttribute('src');preview.load();$('editor').hidden=true;clock();draw();controls();}
+$('delete').onclick=()=>{if(confirm('Delete this recording, all edits, and its saved recovery data?'))void reset().catch(e=>message(error(e)));};
+$('clear').onclick=async()=>{if(!confirm('Clear locally saved recovery data? The open preview stays available until you leave.'))return;try{await persist;await save();message('Saved recovery data cleared.');}catch(e){message(error(e));}};
+function file(){if(!output)throw new Error('Record something first.');const ext=output.type.includes('wav')?'wav':output.type.includes('mp4')?(mode==='audio'?'m4a':'mp4'):output.type.includes('ogg')?'ogg':'webm';return new File([output],`note-${new Date().toISOString().replace(/[:.]/g,'-')}.${ext}`,{type:output.type.split(';')[0]});}
+$('download').onclick=()=>{try{const f=file();const url=URL.createObjectURL(f);const a=document.createElement('a');a.href=url;a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);message('Download requested. If this web view blocks it, use Share file or open the Mini App URL in your browser.');}catch(e){message(error(e));}};
+$('share').onclick=async()=>{try{const f=file();if(!navigator.canShare?.({files:[f]})||!navigator.share)throw new Error('File sharing unavailable for this format. Download and attach it in Telegram, or open this URL in your browser.');await navigator.share({files:[f],title:'My recording'});message('File passed to device share sheet. Telegram appearance depends on the receiving client.');}catch(e){message(error(e));}};
+void saved().then(d=>{if(d?.chunks.length&&confirm(`Recover a ${d.mode} recording saved ${new Date(d.date).toLocaleString()}? Last chunks may be missing.`)){mode=d.mode;chunks=d.chunks;seconds=d.seconds;$('audioMode').classList.toggle('selected',mode==='audio');$('videoMode').classList.toggle('selected',mode==='video');return load(new Blob(d.chunks,{type:d.chunks[0].type}));}}).catch(()=>message('Recovery storage unavailable. Export before closing this page.')).finally(()=>{busy=false;controls();});
+if(!isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)message('Recording unavailable here. Use HTTPS in a recent browser with MediaRecorder support.');
+draw();controls();
