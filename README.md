@@ -16,7 +16,19 @@ npm run preview
 
 The recorder uses http://127.0.0.1:5180/ for development and port 4180 for preview, with strict port checking. Port 5173 is reserved for Windgate Inventory and 5174 for Manufacturing Inventory. Never stop another app to free a port. Open the printed localhost URL. Microphone/camera require a secure context: localhost works on the same computer; a phone accessing a plain HTTP LAN address will generally fail. Use an HTTPS deployment for phone testing. `npm test` covers sample-exact edit boundaries and selection retention across consecutive edits. `npm run build` type-checks and creates `dist/`.
 
-## Cloudflare Pages
+## Cloudflare Workers (Git-connected deployment)
+
+The repository includes `wrangler.json` with the Worker name, required compatibility date, and `dist` static-assets directory. This deploys only the frontend; it does not introduce a backend or require bot credentials.
+
+- Repository: `navanes/Telegram-recorder-app`; production branch: `main`.
+- Root directory: `/` (this repository contains the app directly).
+- Build command: `npm run build`.
+- Deploy command: `npx wrangler deploy`.
+- The existing command `npx wrangler deploy --assets ./dist --name telegram-recorder-app` also works with this configuration.
+- No environment secrets are needed. Open the generated HTTPS `workers.dev` URL after a successful deployment.
+- If an earlier build failed for a missing compatibility date, deploy the latest `main` commit containing `wrangler.json`; retrying an older commit will not include the fix.
+
+## Cloudflare Pages (alternative)
 
 1. Push this project to your repository; connect it in Cloudflare Pages (Workers & Pages → create Pages project/import repository).
 2. If the repository contains other projects, set root directory to `Telegram-recorder-app`.
