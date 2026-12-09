@@ -1,10 +1,10 @@
-# Note Studio — Telegram recorder MVP
+# Note Studio — Telegram recorder
 
-A mobile-first, local-only TypeScript Mini App for voice recordings and square video clips with a rounded-square preview. Built from an empty workspace with Vite and browser APIs; no runtime dependencies, backend, bot credentials, analytics, external fonts, or media uploads.
+A mobile-first TypeScript Mini App for voice recording, manual censorship, and square video clips. Recording and editing stay on-device. Users can explicitly upload the current edited file to their own bot chat or publish it to a channel they administer. Vite + native browser APIs; the only backend is a small request-driven Cloudflare Worker, with no database, media storage, analytics, account system, or continuously running service.
 
 ## Run locally
 
-Node 20.19+ or 22.12+ recommended.
+Use Node **22.12+** (Node 24 recommended for the pinned Wrangler tooling).
 
 ```sh
 npm ci
@@ -14,83 +14,99 @@ npm run build
 npm run preview
 ```
 
-The recorder uses http://127.0.0.1:5180/ for development and port 4180 for preview, with strict port checking. Port 5173 is reserved for Windgate Inventory and 5174 for Manufacturing Inventory. Never stop another app to free a port. Open the printed localhost URL. Microphone/camera require a secure context: localhost works on the same computer; a phone accessing a plain HTTP LAN address will generally fail. Use an HTTPS deployment for phone testing. `npm test` covers sample-exact edit boundaries and selection retention across consecutive edits. `npm run build` type-checks and creates `dist/`.
+Recorder development: http://127.0.0.1:5180/ with strict port checking. Static preview: port 4180. Never stop another app to free a port. Windgate Inventory uses 5173 and Manufacturing Inventory uses 5174; their services and Freight Quote Agent must remain running.
 
-## Cloudflare Workers (Git-connected deployment)
+Localhost is a secure context on the same computer. A phone opening plain HTTP on your LAN generally cannot record; use the deployed HTTPS URL for phone tests. Local `vite` development and static preview provide recording/editing/export only, not the Worker APIs.
 
-The repository includes `wrangler.json` with the Worker name, required compatibility date, and `dist` static-assets directory. This deploys only the frontend; it does not introduce a backend or require bot credentials.
+To run the Worker locally: copy `.dev.vars.example` to `.dev.vars`, add your own bot token to that ignored file, run `npm run build`, then `npm run dev:worker` (port 8788). Do not commit `.dev.vars` or use a `VITE_` secret. Real Telegram authentication requires opening the app through the bot; unsigned local requests should fail. `npm test` uses mocked Telegram responses, never a real token or real messages.
 
-- Repository: `navanes/Telegram-recorder-app`; production branch: `main`.
-- Root directory: `/` (this repository contains the app directly).
+## Cloudflare Workers deployment from Git
+
+- Repository: `navanes/Telegram-recorder-app`; production branch: `main`; root directory: `/`.
 - Build command: `npm run build`.
-- Deploy command: `npx wrangler deploy`.
-- The existing command `npx wrangler deploy --assets ./dist --name telegram-recorder-app` also works with this configuration.
-- No environment secrets are needed. Open the generated HTTPS `workers.dev` URL after a successful deployment.
-- If an earlier build failed for a missing compatibility date, deploy the latest `main` commit containing `wrangler.json`; retrying an older commit will not include the fix.
+- Deploy command: `npx wrangler deploy` (the existing `npx wrangler deploy --assets ./dist --name telegram-recorder-app` also works).
+- `wrangler.json` configures the Worker entry point, compatibility date, static assets, API routing, and rate limiter. No other application's Worker, domain, tunnel, or local process is changed.
+- Runtime Node is not needed on Cloudflare; Node 22.12+ is required for its build tools. The existing Cloudflare Node 24 build is suitable.
+- Deployment address: https://telegram-recorder-app.narek-avanesian.workers.dev
+- Production workers.dev access is enabled in repository configuration so future deployments do not disable the launch URL.
 
-## Cloudflare Pages (alternative)
+### Add the bot secret
 
-1. Push this project to your repository; connect it in Cloudflare Pages (Workers & Pages → create Pages project/import repository).
-2. If the repository contains other projects, set root directory to `Telegram-recorder-app`.
-3. Framework preset: Vite (or None). Build command: `npm run build`. Output directory: `dist`.
-4. Use a supported Node version (for example `NODE_VERSION=22` if needed). No secret variables are required.
-5. Deploy and test the generated HTTPS URL. Static files only; no Functions or continuously running service.
+1. In Cloudflare open **Workers & Pages → telegram-recorder-app → Settings → Variables and Secrets**.
+2. Add a variable of type **Secret**, with the exact name `TELEGRAM_BOT_TOKEN`.
+3. Enter the token from @BotFather privately in Cloudflare and save/deploy the setting. This is a **runtime Worker secret**, not just a build variable.
+4. Deploy the latest `main` commit and reopen the app from @TeleVoiceRecorderBot. Never paste the token into a chat, frontend file, Git commit, or `VITE_` variable.
 
-Alternatively build locally and upload the contents of `dist` using Pages Direct Upload. No deployment has been performed by this implementation.
+Missing secret returns a useful error without affecting local recording, editing, downloads, or device sharing. No webhook is required for this feature: the app initiates outbound Bot API requests. The code does not reply to `/start` or read channel messages.
 
-## Connect Telegram later
+## Connect the Mini App
 
-1. Create or select your own bot with the official @BotFather. Keep its token out of this project, frontend code, and version control.
-2. Configure its Main Mini App / menu button using BotFather's bot settings and enter the deployed HTTPS URL. A future bot can also send a `web_app` button pointing at that URL.
-3. Open the Mini App from the bot and test microphone/camera permissions, recording, export, and interruptions in actual Telegram clients.
+The menu button is configured through @BotFather `/setmenubutton`: select @TeleVoiceRecorderBot, set the production HTTPS URL, then use **Open Recorder** as its title. Open the bot's private chat, tap Start if needed, and launch the recorder from that button.
 
-The app does not need the Telegram JavaScript SDK to record locally or to open as a Mini App URL. It does not authenticate users or trust URL-supplied identity. Any future authenticated backend must validate Telegram `initData` server-side.
+The official Telegram JavaScript SDK provides signed launch data and optional write-access permission. Only the Worker verifies the data against the bot secret. Frontend identities, requested private-chat IDs, and `initDataUnsafe` are never trusted for recipient authorization.
 
-## Implemented
+## Record and edit
 
-- Separate voice and video-note modes. Permissions only after tapping Record. Record, Pause/Resume, Stop, Play/pause, and confirmed Delete.
-- Readable elapsed timer, live audio activity waveform, decoded audio waveform, labeled numeric and slider time-range selection. Selections start empty; set both boundaries before editing. Mark boundaries from the playback position with “Set start here” / “Set end here”, then use “Play selection”. The selection summary displays minutes and seconds. Beep/mute preserve boundaries, delete collapses at the splice, and undo restores the pre-edit selection. Choose boundaries first, then tap Delete/Mute/Beep to apply. The last applied action stays highlighted, including after undo and range changes; changing a range never applies an edit automatically. A new recording clears the action highlight. Selection playback uses the media player clock and is approximate; exported audio edits use sample boundaries.
-- Audio delete/mute/880 Hz beep using sample-index boundaries, undo last edit, discard all edits, full-result preview and PCM 16-bit WAV download. Unselected samples are copied without alteration; intervals are start-inclusive/end-exclusive, rounded to the nearest sample.
-- Square 480×480 video capture via a center-cropped camera canvas, rounded-square preview, 60-second active recording limit. No longer-video mode. Preview/export original video; beep edits where the browser can decode the audio track and record a canvas stream. Video editing re-encodes the original picture with the edited audio, in real time; it is not a lossless remux.
-- Runtime secure-context, media capture, recording codec, video canvas, decoding and file-sharing checks. Permission and recording failures receive visible messages.
-- Automatically pause on backgrounding or muted input; stop and retain chunks when an input track ends or the recorder reports an error. Resume is available if the original tracks remain usable; otherwise stop/export and begin another recording.
-- IndexedDB periodically saves original encoded chunks and the last recording mode. Recover on reload with confirmation; clear saved recovery data or delete the entire recording.
-- Device file-share sheet where `navigator.canShare({files})` succeeds; otherwise download and manual Telegram attachment instructions. No direct Telegram bot upload.
+- Voice: permission only after Record; Record, Pause/Resume, Stop, Play/pause, confirmed Delete.
+- Timer, live audio activity, decoded waveform, labeled start/end fields in seconds and range sliders. Selection summary uses minutes and seconds; 05:15 is 315 seconds.
+- Select boundaries first, then tap Delete, Mute, or Beep. Empty/invalid selections cannot edit. Start/end can also be marked from the playback position, and Play selection previews the range.
+- Selected action stays highlighted. Changing the range never edits automatically. Beep/mute retain the boundaries; delete collapses the selection at the splice. Undo restores the previous audio and selection; Discard edits restores the original.
+- Delete/mute/880 Hz beep use sample-index boundaries: start inclusive, end exclusive, rounded to nearest sample. Audio outside the selected range is copied unchanged. Selection playback uses the media clock and is approximate.
+- Decodable audio exports as PCM 16-bit WAV. Otherwise the original encoded recording remains available without editing. No heavyweight media/FFmpeg library.
+- Video: square 480×480 camera crop, rounded-square preview, 60-second active recording limit, pause/resume/stop/preview. Beep editing requires browser audio decoding and canvas recording support. Exported pixels are square; rounded corners are a preview mask.
+- Runtime checks for secure context, capture, codecs, decoding, canvas recording, and file sharing. Backgrounding/input muting pauses; ended tracks and recorder errors retain captured chunks where possible. Resume requires usable input tracks.
 
-## Formats and Telegram appearance
+## Send to your bot chat
 
-MediaRecorder formats are selected using `isTypeSupported` and may still fail at runtime. Audio capture tries WebM/Opus, MP4 audio, then Ogg/Opus. Decodable audio exports as WAV; if decoding fails, original encoded audio is available. Video capture/export tries H.264/AAC MP4, VP8/Opus WebM, then generic MP4/WebM. MIME type and matching filename extension follow the actual recorded/exported type. There are no heavyweight codec or FFmpeg libraries: audio editing uses Web Audio and WAV serialization, video uses canvas + Web Audio + MediaRecorder.
+After editing, tap **Send to my bot chat**. Only the current export is uploaded; recordings are never uploaded on recording, editing, verification, or page load. The server derives the private destination from Telegram's verified signed user ID and ignores arbitrary client-supplied recipient IDs.
 
-All exports are labeled **regular audio files** or **regular square video files**. A square image and one-minute limit do not establish native video-note semantics. WAV is not advertised as a Telegram voice message. Telegram decides how an attachment is displayed; native voice/video-note bubbles have **not** been verified.
+Start/unblock the bot first, or use **Allow bot messages** on supported clients. Files currently arrive as **regular documents** via `sendDocument`, including edited WAV and video. Native Telegram voice/video-note bubbles are not advertised or verified. The local recording stays available after delivery or errors.
 
-Telegram Mini App `shareMessage` takes a bot-prepared message identifier, not a local Blob. `downloadFile` takes a public HTTPS URL, so it is unsuitable for private local recordings without an upload service. Native bot delivery via `sendVoice` / `sendVideoNote` would require a specific backend feature with user-approved upload and a server-side token. It is intentionally absent. If the web view blocks both file sharing and Blob downloads, open the HTTPS app in a supported external browser **before recording**; browser and Telegram web-view storage are separate and existing media will not automatically transfer.
+There is a **20 MiB** application upload limit to keep bounded-memory processing practical in the Worker. Larger recordings can be downloaded and attached manually. No automatic send retries: a timeout can occur after Telegram accepted a file. Check your destination before retrying; the app warns that a retry may duplicate delivery. There is no durable idempotency store.
 
-Official references (reviewed December 9, 2026):
-- [Telegram Mini Apps APIs](https://core.telegram.org/bots/webapps)
-- [Telegram Bot API: sendVoice](https://core.telegram.org/bots/api#sendvoice)
-- [Telegram Bot API: sendVideoNote](https://core.telegram.org/bots/api#sendvideonote)
-- [MediaRecorder chunk timing and suspension limits](https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/dataavailable_event)
-- [MediaRecorder format probing](https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/isTypeSupported)
+## Publish to a channel — administrators only
 
-## Recovery and practical limits
+1. The channel owner adds **@TeleVoiceRecorderBot** to the channel as an administrator with **Post Messages** permission. No broader permission is required by this implementation.
+2. The publishing person must independently be the channel owner or an administrator with Post Messages permission.
+3. Open the recorder in the bot's private chat; record/edit, then expand **Publish to a channel · admins only**.
+4. Enter the channel's public `@username`, or its numeric `-100…` channel ID for a private channel, and tap **Verify channel**. The code does not discover/list your channels or derive private IDs; a channel ID must already be known.
+5. The verified title/username appears. Tap **Publish to channel…** and confirm the actual destination. The server checks both the user and bot permissions again for every publication.
 
-Recovery is best effort, not a durable backup. IndexedDB is local to this origin and browser/web view. Private mode, OS eviction, quota, calls, app termination, or delayed `dataavailable` events can prevent saving. Chunk intervals are approximate; a forced close can lose the tail or container finalization and leave an unplayable partial file. Recording is not promised to continue through a call or screen lock. Saving is serialized, and failures are surfaced; export before leaving.
+Changing the channel invalidates verification. Ordinary subscribers, administrators without posting permission, and non-channel chats are rejected. The channel itself gets the bot's regular file post, not a menu-button Mini App embedded in the channel composer. No channel open-recorder link or subscriber submission inbox is implemented.
 
-Only originals are saved for recovery. Edits, undo state, and completed export files are in memory until downloaded/shared. Deleting the recording clears its recovery entry. “Clear saved recovery data” leaves the current in-memory preview available. Storage is not application-encrypted; anyone with access to browser site data may access it. No upload occurs unless the user deliberately chooses a share destination.
+## Privacy, authentication, and limits
 
-Audio decoding and edits hold uncompressed samples in memory. There is no arbitrary long-session guarantee; keep recordings short on mobile. Undo retains one previous edit plus the original. WAV files are larger than compressed voice messages. Browser interruptions may briefly delay the 60-second stop; verify exported duration on target clients. The rounded corners are a preview mask; exported pixels are square for Telegram to render if a native delivery feature is added later.
+- Media is processed locally until explicit Send/Publish. That action uploads it through Cloudflare to Telegram, where normal Telegram message retention and destination access apply. A channel publication can be accessed by its subscribers.
+- The Worker buffers only bounded request data for delivery. It does not persist media, user profiles, tokens, launch data, or destination lists. No application logging of recordings, authentication data, or raw token-bearing Telegram errors. Cloudflare infrastructure request metadata may be processed according to your account's platform settings.
+- Requests must be same-origin and include valid Telegram HMAC launch data. Duplicate fields, forged identities, expired launches (>1 hour), and future-dated launches are rejected. Long sessions should export before reopening so edits are not lost.
+- A per-user Cloudflare rate limiter covers verification and delivery (10 requests/minute per Cloudflare location, approximate). It is not a durable global quota. Telegram's own errors and rate limits are surfaced.
+- No frontend secret, cloud recording storage, external URL uploads, admin impersonation, automatic publishing, or subscriber message collection.
 
-Video re-encoding takes approximately the clip duration, requires the page to remain visible, and can change compression/frame cadence. Beep boundaries are sample-exact in the edited audio buffer; video export can introduce encoder latency or audio/video synchronization differences. If the browser cannot decode a video container's audio, beep editing is disabled and the original remains exportable. Interrupted export keeps the original and previous edits for retry. There is no cross-browser video decoding shim.
+## Recovery and export limitations
 
-## Verification and remaining device tests
+IndexedDB periodically saves original encoded chunks and mode. Recovery is best effort, not a durable backup. Data belongs to this origin and browser/web view. Private mode, OS eviction, quota, calls, app termination, or delayed chunk events can prevent saving; forced closure can lose the tail or container finalization and leave an unplayable partial file. Recording through calls or screen lock is not promised.
 
-TypeScript/production build and audio boundary unit tests run locally. Browser automation preview was unavailable in the execution environment; no live media capture or physical-device behavior has been verified.
+Only originals are saved. Edits/undo/export files live in memory until downloaded/shared. Delete clears local recovery; Clear saved recovery data leaves the in-memory preview available. Local storage is not application-encrypted. Browser and Telegram web-view storage are separate: open an external browser before recording if your web view cannot capture or export.
 
-Before release, test on real iPhone and Android Telegram clients (and Safari/Chrome fallback):
+Audio decoding holds uncompressed samples in memory; no arbitrary long-session guarantee. WAV is larger than compressed voice formats. Undo retains one previous edit plus original. Video re-encoding takes approximately the clip duration, requires the page to stay visible, and may change compression/frame cadence or introduce audio/video latency. Unsupported video audio decoding disables editing but keeps the original export. The browser may briefly delay the 60-second stop; verify duration on devices.
 
-- Permission allow/deny/revoke; microphone and front camera capture; pause/resume repeatedly; stop, play, delete confirmation.
-- Incoming calls, screen lock, background/foreground, tracks becoming muted/ended, recorder errors; ensure captured material remains available and no continuation promise is made.
-- Reload/force-close recovery, storage denied/quota/clearing, interrupted/partial containers; inspect the last saved playable content.
-- Select fractional boundaries, apply beep/mute/delete, check audio outside boundaries, undo/discard, and listen to exported results.
-- Video 60-second limit, square crop/orientation, beep alignment and audio/video sync, pause gaps, codecs, playback and export after background interruptions.
-- Actual file download and file-share capability, attachment in Telegram, exported filename/MIME, actual bubble appearance (currently unverified), and safe-area/one-handed usability.
+Download and OS file sharing remain available without the backend. If the web view blocks both, use a supported external browser. Audio capture probes WebM/Opus, MP4 audio, Ogg/Opus; video probes H.264/AAC MP4, VP8/Opus WebM, then generic MP4/WebM. Support probes do not guarantee successful recording. Filenames follow actual MIME types. A square image and one-minute limit alone do not make a native Telegram video note.
+
+## Cloudflare Pages alternative
+
+For recording/editing/download only, this repository can still be built on Pages with `npm run build`, output `dist`, or uploaded as prebuilt static assets. The new `server/worker.ts` APIs are specifically configured for Workers; a Pages-only deployment does not provide bot sending or channel publication.
+
+## Validation and release checks
+
+Tests cover exact audio edit boundaries, selection retention, Telegram HMAC and expiration, forged recipients, channel/user/bot permissions, limits, token-error redaction, missing configuration, API routing, and mocked self/channel delivery. Tests do not send actual Telegram messages. Production frontend build and Worker deployment dry-run should be checked before publishing.
+
+The user has opened the previous version in Telegram; that does not verify this new delivery code on physical devices. Before release, test actual iPhone and Android Telegram clients: recording/editing, permissions/calls/lock/background, partial recovery/storage failure, download/share, upload to own chat, write permission denied/blocked bot, file limits, failed/uncertain delivery, channel owner vs posting admin vs member, revoked posting permissions, channel title confirmation, and absence of duplicates. Verify video codecs/sync and exact exported duration on each target client. Native voice/video-note delivery remains unverified and unimplemented.
+
+Official references:
+- [Mini Apps signed data validation and write permission](https://core.telegram.org/bots/webapps)
+- [Bot API sendDocument](https://core.telegram.org/bots/api#senddocument)
+- [Bot API channel member permissions](https://core.telegram.org/bots/api#getchatmember)
+- [Native voice message formats](https://core.telegram.org/bots/api#sendvoice)
+- [Cloudflare static assets and API routing](https://developers.cloudflare.com/workers/static-assets/)
+- [Cloudflare rate limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+- [Browser recording chunk timing and suspension limits](https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/dataavailable_event)

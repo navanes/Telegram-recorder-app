@@ -1,0 +1,3 @@
+# Backend-only local Wrangler development template. Copy to .dev.vars (ignored).
+# On Cloudflare, add TELEGRAM_BOT_TOKEN as a runtime Secret, not a VITE_ variable.
+TELEGRAM_BOT_TOKEN=
