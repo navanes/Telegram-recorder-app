@@ -21,5 +21,24 @@
       }
     }
   ],
-  "send_metrics": false
+  "send_metrics": false,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "USAGE_STATS",
+        "class_name": "UsageStats"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "usage-v1",
+      "new_sqlite_classes": [
+        "UsageStats"
+      ]
+    }
+  ],
+  "vars": {
+    "USAGE_TRACKING_ENABLED": "true"
+  }
 }

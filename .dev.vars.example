@@ -1,3 +1,8 @@
 # Backend-only local Wrangler development template. Copy to .dev.vars (ignored).
 # On Cloudflare, add TELEGRAM_BOT_TOKEN as a runtime Secret, not a VITE_ variable.
 TELEGRAM_BOT_TOKEN=
+
+# Optional owner statistics setup (use your own numeric Telegram user ID):
+STATS_ADMIN_USER_ID=
+# Random 32–256 characters: letters, numbers, underscores, hyphens only.
+TELEGRAM_WEBHOOK_SECRET=

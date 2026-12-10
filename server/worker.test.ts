@@ -97,3 +97,53 @@ test('oversized captions are rejected before contacting Telegram and blank capti
   const blank=upload();blank.set('caption','   ');assert.equal((await createWorker(mock.fetcher).fetch(request('/api/send',blank),env)).status,200);
   assert.equal((mock.calls[0].data as FormData).get('caption'),null);
 });
+
+function statsBinding(){
+  const events:unknown[]=[];
+  return {events,binding:{idFromName:()=>({}),get:()=>({fetch:async(request:Request)=>{
+    if(new URL(request.url).pathname==='/event'){events.push(await request.json());return Response.json({counted:true});}
+    return Response.json({recorderUsers:2,botStarters:3});
+  }})}};
+}
+test('recorder openings count only the authenticated user and private stats reject other users',async()=>{
+  const stats=statsBinding();const worker=createWorker();const configured={...env,USAGE_TRACKING_ENABLED:'true',USAGE_STATS:stats.binding,STATS_ADMIN_USER_ID:'999'};
+  assert.equal((await worker.fetch(request('/api/usage/open',{userId:999}),configured)).status,200);
+  assert.equal((stats.events[0] as {userId:number}).userId,123);
+  assert.equal((await worker.fetch(request('/api/usage/stats',{}),configured)).status,403);
+  assert.equal((await worker.fetch(request('/api/usage/stats',{}),{...configured,STATS_ADMIN_USER_ID:'123'})).status,200);
+  assert.equal((await worker.fetch(request('/api/usage/open',{},'forged'),configured)).status,401);
+});
+test('webhook requires its secret and counts private Start commands only, without sending messages',async()=>{
+  const stats=statsBinding(),mock=mockTelegram();const configured={...env,USAGE_TRACKING_ENABLED:'true',USAGE_STATS:stats.binding,TELEGRAM_WEBHOOK_SECRET:'test-webhook-secret-which-is-long-enough'};
+  function webhook(update:unknown,secret=configured.TELEGRAM_WEBHOOK_SECRET){return new Request(origin+'/api/telegram-webhook',{method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':secret},body:JSON.stringify(update)});}
+  const worker=createWorker(mock.fetcher);
+  assert.equal((await worker.fetch(webhook({message:{chat:{type:'private'},from:{id:456},text:'/start'}}),configured)).status,200);
+  assert.equal(stats.events.length,1);assert.equal((stats.events[0] as {userId:number}).userId,456);
+  await worker.fetch(webhook({message:{chat:{type:'private'},from:{id:789},text:'private caption text'}}),configured);
+  await worker.fetch(webhook({message:{chat:{type:'channel'},from:{id:789},text:'/start'}}),configured);
+  assert.equal(stats.events.length,1);assert.equal(mock.calls.length,0);
+  assert.equal((await worker.fetch(webhook({},'wrong-secret'),configured)).status,403);
+});
+test('owner-only webhook setup never replaces a different existing webhook',async()=>{
+  const stats=statsBinding();const methods:string[]=[];
+  const fetcher=(async(input:RequestInfo|URL)=>{const method=String(input).split('/').at(-1)!;methods.push(method);return Response.json({ok:true,result:{url:'https://another.example/webhook'}});}) as typeof fetch;
+  const configured={...env,USAGE_TRACKING_ENABLED:'true',USAGE_STATS:stats.binding,STATS_ADMIN_USER_ID:'123',TELEGRAM_WEBHOOK_SECRET:'test-webhook-secret-which-is-long-enough'};
+  const response=await createWorker(fetcher).fetch(request('/api/usage/setup-webhook',{}),configured);
+  assert.equal(response.status,409);assert.deepEqual(methods,['getWebhookInfo']);
+  assert.equal((await createWorker(fetcher).fetch(request('/api/usage/setup-webhook',{}),{...configured,STATS_ADMIN_USER_ID:'999'})).status,403);
+});
+
+test('owner webhook setup registers only the expected URL and secret, preserving pending updates',async()=>{
+  const stats=statsBinding();const calls:{method:string;data:Record<string,unknown>}[]=[];
+  const fetcher=(async(input:RequestInfo|URL,init?:RequestInit)=>{const method=String(input).split('/').at(-1)!;calls.push({method,data:JSON.parse(init!.body as string)});return Response.json({ok:true,result:method==='getWebhookInfo'?{url:''}:true});}) as typeof fetch;
+  const configured={...env,USAGE_TRACKING_ENABLED:'true',USAGE_STATS:stats.binding,STATS_ADMIN_USER_ID:'123',TELEGRAM_WEBHOOK_SECRET:'test-webhook-secret-which-is-long-enough'};
+  const response=await createWorker(fetcher).fetch(request('/api/usage/setup-webhook',{}),configured);assert.equal(response.status,200);assert.deepEqual(calls.map(c=>c.method),['getWebhookInfo','setWebhook']);
+  assert.equal(calls[1].data.url,origin+'/api/telegram-webhook');assert.equal(calls[1].data.secret_token,configured.TELEGRAM_WEBHOOK_SECRET);assert.deepEqual(calls[1].data.allowed_updates,['message']);assert.equal(calls[1].data.drop_pending_updates,undefined);
+  assert.ok(!(await response.text()).includes(configured.TELEGRAM_WEBHOOK_SECRET));
+});
+test('turning usage tracking off stops recorder and bot-event writes',async()=>{
+  const stats=statsBinding();const configured={...env,USAGE_TRACKING_ENABLED:'false',USAGE_STATS:stats.binding,TELEGRAM_WEBHOOK_SECRET:'test-webhook-secret-which-is-long-enough'};
+  const worker=createWorker();const response=await worker.fetch(request('/api/usage/open',{}),configured);assert.equal((await response.json()).counted,false);
+  await worker.fetch(new Request(origin+'/api/telegram-webhook',{method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':configured.TELEGRAM_WEBHOOK_SECRET},body:JSON.stringify({message:{chat:{type:'private'},from:{id:456},text:'/start'}})}),configured);
+  assert.equal(stats.events.length,0);
+});

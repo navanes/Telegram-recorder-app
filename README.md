@@ -1,6 +1,6 @@
 # Note Studio — Telegram recorder
 
-A mobile-first TypeScript Mini App for voice recording, manual censorship, and square video clips. Recording and editing stay on-device. Users can explicitly upload the current edited file to their own bot chat or publish it to a channel they administer. Vite + native browser APIs; the only backend is a small request-driven Cloudflare Worker, with no database, media storage, analytics, account system, or continuously running service.
+A mobile-first TypeScript Mini App for voice recording, manual censorship, and square video clips. Recording and editing stay on-device. Users can explicitly upload the current edited file to their own bot chat or publish it to a channel they administer. Vite + native browser APIs; the only backend is a small request-driven Cloudflare Worker, with no cloud media storage, advertising analytics, separate account system, or continuously running service. Minimal private usage counts are stored in a SQLite-backed Cloudflare Durable Object.
 
 ## Run locally
 
@@ -37,7 +37,7 @@ To run the Worker locally: copy `.dev.vars.example` to `.dev.vars`, add your own
 3. Enter the token from @BotFather privately in Cloudflare and save/deploy the setting. This is a **runtime Worker secret**, not just a build variable.
 4. Deploy the latest `main` commit and reopen the app from @TeleVoiceRecorderBot. Never paste the token into a chat, frontend file, Git commit, or `VITE_` variable.
 
-Missing secret returns a useful error without affecting local recording, editing, downloads, or device sharing. No webhook is required for this feature: the app initiates outbound Bot API requests. The code does not reply to `/start` or read channel messages.
+Missing secret returns a useful error without affecting local recording, editing, downloads, or device sharing. No webhook is required for file delivery: the app initiates outbound Bot API requests. The optional usage webhook counts private `/start` commands without sending a welcome reply or downloading media; other incoming message content is ignored and not stored.
 
 ## Connect the Mini App
 
@@ -89,10 +89,41 @@ There is a **20 MiB** application upload limit to keep bounded-memory processing
 
 Changing the channel invalidates verification. Ordinary subscribers, administrators without posting permission, and non-channel chats are rejected. The channel itself gets the bot's regular file post, not a menu-button Mini App embedded in the channel composer. No channel open-recorder link or subscriber submission inbox is implemented.
 
+## Private usage statistics
+
+Tracking is enabled in this release by `USAGE_TRACKING_ENABLED="true"` in `wrangler.json`. The client sends a signed opening event at launch and when returning on a different UTC date. Direct browser visitors without Telegram launch data are not counted. It never sends audio/video, a caption, or an edit history in that event. Failed counting does not prevent recording. This is first-party usage measurement; a privacy notice is displayed in the app.
+
+Counts include unique people observed through either entry, unique recorder users, unique bot starters, bot starters with no observed recorder opening, recorder users today, and distinct recorder users in the last 7/30 UTC days. Reopening, repeated Start commands, and duplicate webhook delivery do not inflate unique counts. Counts begin when tracking and the corresponding entry point are enabled. They cannot reconstruct historical bot users or prove that a user completed a recording.
+
+### Configure owner access
+
+1. Open the app from @TeleVoiceRecorderBot and expand **Usage statistics · owner only** near the bottom.
+2. Click **Show my Telegram ID**. This displays only the signed-in user's own verified ID.
+3. In this recorder Worker's Cloudflare runtime Variables and Secrets, add `STATS_ADMIN_USER_ID` as a text variable containing your numeric ID. The token remains the existing `TELEGRAM_BOT_TOKEN` Secret.
+4. Reopen the app and click Show my Telegram ID again. Only the configured ID gets the statistics controls; other users receive a forbidden response from the stats API.
+5. Click **Refresh statistics**. Daily windows use UTC. Recorder counting does not require the Start webhook.
+
+There is no first-user-becomes-owner behavior, and no frontend-provided ID grants admin access. Set the owner ID in trusted Cloudflare settings. Owner controls are unavailable while recording or processing an edit.
+
+### Count bot starts, including people who never open the app
+
+1. Add `TELEGRAM_WEBHOOK_SECRET` as a Cloudflare runtime Secret. Use 32–256 random characters consisting of letters, numbers, underscores or hyphens; keep it private.
+2. In the owner panel, select **Enable bot Start counting…** and confirm. The server checks `getWebhookInfo` first and refuses to replace a different existing webhook. No pending updates are explicitly dropped. A few already-pending updates may be delivered after setup; complete historical usage is unavailable.
+3. The endpoint is `/api/telegram-webhook` on the recorder's current HTTPS origin, authenticated by Telegram's `X-Telegram-Bot-Api-Secret-Token` header. The bot token is never part of this URL or exposed to the client.
+4. Private, non-bot `/start` commands set the starter flag. Other message text, channel messages, media metadata and names are ignored and not persisted. No welcome messages are sent. Telegram webhook mode replaces long polling; this setup must be coordinated with any other code operating this same bot.
+
+### What is stored
+
+The new `USAGE_STATS` Durable Object stores a stable keyed hash of each observed Telegram user ID, two entry flags, and UTC daily entry flags. Its random hashing salt is private to that object's database. Raw Telegram IDs are used transiently for verified requests/webhook processing, but are not persisted in the usage tables. Hashes are pseudonymous, not a claim of full anonymity. No names, usernames, IP addresses, chat message bodies, recording contents, captions, or edit histories are stored there.
+
+Lifetime pseudonymous flags remain to deduplicate lifetime totals; daily rows are pruned to the last 30 UTC dates on subsequent activity. Set `USAGE_TRACKING_ENABLED` to `"false"` to stop new counts. Existing statistics remain; removing the usage Durable Object's data would reset totals and should be an intentional owner operation. Cloudflare platform metadata/backups and quotas follow your account's settings. No existing application's namespace, service, or bot is modified.
+
+The repository includes the SQLite migration/binding and uses an approximate per-user request limiter for opening events. The app remains usable if usage storage is temporarily unavailable. Counts are operational usage estimates, not billing or audit records. Real production webhook delivery and owner configuration still need an end-to-end test after setup.
+
 ## Privacy, authentication, and limits
 
 - Media is processed locally until explicit Send/Publish. That action uploads it through Cloudflare to Telegram, where normal Telegram message retention and destination access apply. A channel publication can be accessed by its subscribers.
-- The Worker buffers only bounded request data for delivery. It does not persist media, user profiles, tokens, launch data, or destination lists. No application logging of recordings, authentication data, or raw token-bearing Telegram errors. Cloudflare infrastructure request metadata may be processed according to your account's platform settings.
+- The Worker buffers only bounded request data for delivery. It does not persist media, user profiles, tokens, launch data, or destination lists. The separate usage object persists only the pseudonymous usage fields described above. No application logging of recordings, authentication data, or raw token-bearing Telegram errors. Cloudflare infrastructure request metadata may be processed according to your account's platform settings.
 - Requests must be same-origin and include valid Telegram HMAC launch data. Duplicate fields, forged identities, expired launches (>1 hour), and future-dated launches are rejected. Long sessions should export before reopening so edits are not lost.
 - A per-user Cloudflare rate limiter covers verification and delivery (10 requests/minute per Cloudflare location, approximate). It is not a durable global quota. Telegram's own errors and rate limits are surfaced.
 - No frontend secret, cloud recording storage, external URL uploads, admin impersonation, automatic publishing, or subscriber message collection.
@@ -117,7 +148,7 @@ For recording/editing/download only, this repository can still be built on Pages
 
 ## Validation and release checks
 
-Tests also cover noise-reduction On/Off constraints, unsupported devices, saved preferences, capture locking, and actual/ignored/unreported microphone settings. Tests also exercise IndexedDB close/reopen with two mutes and a beep, edited output bytes, Undo/Discard updates, captions/selection/name, atomic replacement, clearing/new recordings, legacy drafts, edited-video snapshots, and unavailable storage. Tests cover persisted stop confirmation and cancellation, prompt dismissal on automatic stop, video progress with Infinity/NaN metadata and sparse media events, inline expansion/player source preservation, multiple mixed edits and repeated undo, plain-text captions/length limits, named export/attachment sanitization, fresh microphone capture after simulated calls, denied/muted/ended inputs, stall/stop-timeout handling, final chunk ordering, duplicate Resume prevention, PCM part joining, exact audio edit boundaries, selection retention, Telegram HMAC and expiration, forged recipients, channel/user/bot permissions, limits, token-error redaction, missing configuration, API routing, and mocked self/channel delivery. Tests do not send actual Telegram messages. Production frontend build and Worker deployment dry-run should be checked before publishing.
+SQLite usage tests cover deduplication, UTC windows, pseudonymous-only schemas, concurrent events, signed user identity, private stats, webhook secrets, non-Start filtering, and preserving other webhooks. Tests also cover noise-reduction On/Off constraints, unsupported devices, saved preferences, capture locking, and actual/ignored/unreported microphone settings. Tests also exercise IndexedDB close/reopen with two mutes and a beep, edited output bytes, Undo/Discard updates, captions/selection/name, atomic replacement, clearing/new recordings, legacy drafts, edited-video snapshots, and unavailable storage. Tests cover persisted stop confirmation and cancellation, prompt dismissal on automatic stop, video progress with Infinity/NaN metadata and sparse media events, inline expansion/player source preservation, multiple mixed edits and repeated undo, plain-text captions/length limits, named export/attachment sanitization, fresh microphone capture after simulated calls, denied/muted/ended inputs, stall/stop-timeout handling, final chunk ordering, duplicate Resume prevention, PCM part joining, exact audio edit boundaries, selection retention, Telegram HMAC and expiration, forged recipients, channel/user/bot permissions, limits, token-error redaction, missing configuration, API routing, and mocked self/channel delivery. Tests do not send actual Telegram messages. Production frontend build and Worker deployment dry-run should be checked before publishing.
 
 The user has opened the previous version in Telegram; that does not verify this new delivery code on physical devices. Before release, test actual iPhone and Android Telegram clients: recording/editing, permissions/calls/lock/background, partial recovery/storage failure, download/share, upload to own chat, write permission denied/blocked bot, file limits, failed/uncertain delivery, channel owner vs posting admin vs member, revoked posting permissions, channel title confirmation, and absence of duplicates. Verify video codecs/sync and exact exported duration on each target client. Test the updated inline playback controls, expansion, and multiple-edit/Undo flow on physical Telegram clients. Native voice/video-note delivery remains unverified and unimplemented.
 
@@ -129,3 +160,5 @@ Official references:
 - [Cloudflare static assets and API routing](https://developers.cloudflare.com/workers/static-assets/)
 - [Cloudflare rate limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
 - [Browser recording chunk timing and suspension limits](https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/dataavailable_event)
+
+Usage references: [Telegram webhooks](https://core.telegram.org/bots/api#setwebhook), [SQLite Durable Object migrations](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/).
