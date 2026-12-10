@@ -9,6 +9,7 @@ interface Elements {
   seek: HTMLInputElement;
   time: HTMLElement;
   notice(message: string): void;
+  frames?: { request(callback: FrameRequestCallback): number; cancel(id: number): void };
 }
 
 // Inline controls only: no native video fullscreen / picture-in-picture action
@@ -18,10 +19,25 @@ export function setupPlayer(elements: Elements) {
   let selectionEnd:number|undefined;
   let disabled=false;
   let expanded=false;
+  let durationHint=0;
+  let frame:number|undefined;
+  let scrubbing=false;
+  const frames=elements.frames??(typeof requestAnimationFrame==='function'?{request:(callback:FrameRequestCallback)=>globalThis.requestAnimationFrame(callback),cancel:(id:number)=>globalThis.cancelAnimationFrame(id)}:undefined);
+  function cancelFrame(){if(frame!==undefined){frames?.cancel(frame);frame=undefined;}}
+  function animate(){frame=undefined;update();if(!media.paused&&media.getAttribute('src')&&frames)frame=frames.request(animate);}
+  function startFrames(){cancelFrame();if(!media.paused&&frames)frame=frames.request(animate);}
+  function knownDuration(){
+    if(Number.isFinite(media.duration)&&media.duration>0)return media.duration;
+    // Recorded WebM often exposes Infinity/NaN even while currentTime advances.
+    // Use captured/decoded duration without seeking away to probe metadata.
+    let seekableEnd=0;
+    try{if(media.seekable?.length)seekableEnd=media.seekable.end(media.seekable.length-1);}catch{}
+    return Math.max(durationHint,Number.isFinite(seekableEnd)?seekableEnd:0,Number.isFinite(media.currentTime)?media.currentTime:0);
+  }
   function update(){
-    const duration=Number.isFinite(media.duration)?media.duration:0;
+    const duration=knownDuration();
     elements.seek.max=String(duration);
-    elements.seek.value=String(Math.min(media.currentTime||0,duration));
+    if(!scrubbing)elements.seek.value=String(Math.min(media.currentTime||0,duration));
     elements.seek.disabled=disabled||!duration;
     elements.play.disabled=disabled||!media.getAttribute('src');
     elements.expand.disabled=disabled||!media.getAttribute('src');
@@ -40,18 +56,20 @@ export function setupPlayer(elements: Elements) {
       if(selectionEnd!==undefined&&media.currentTime>=selectionEnd){media.pause();selectionEnd=undefined;}
       update();
     });
-    for(const event of ['loadedmetadata','durationchange','play','pause','ended','emptied'])target.addEventListener(event,()=>{if(target===media)update();});
+    for(const event of ['loadedmetadata','durationchange','play','playing','pause','ended','emptied','seeked'])target.addEventListener(event,()=>{if(target!==media)return;update();if(media.paused)cancelFrame();else startFrames();});
     target.addEventListener('error',()=>{if(target===media)elements.notice('Playback could not load this file. The recording is retained; try downloading it.');});
   }
   async function play(){try{await media.play();}catch{elements.notice('Playback could not start. Tap Play again, or download the recording.');}update();}
   elements.play.onclick=()=>{if(disabled)return;selectionEnd=undefined;if(media.paused)void play();else media.pause();};
   elements.expand.onclick=()=>{if(!disabled)setExpanded(!expanded);};
-  elements.seek.oninput=()=>{if(disabled)return;selectionEnd=undefined;media.currentTime=Number(elements.seek.value);update();};
+  elements.seek.addEventListener('pointerdown',()=>{scrubbing=true;});
+  for(const event of ['pointerup','pointercancel','blur'])elements.seek.addEventListener(event,()=>{scrubbing=false;update();});
+  elements.seek.oninput=()=>{if(disabled)return;selectionEnd=undefined;try{media.currentTime=Math.max(0,Math.min(Number(elements.seek.value),knownDuration()));}catch{elements.notice('This browser cannot seek this file yet. Playback and download are still available.');}update();};
   setExpanded(false);update();
   return {
     get media(){return media;},
-    setSource(url:string,video:boolean){
-      selectionEnd=undefined;
+    setSource(url:string,video:boolean,duration=0){
+      cancelFrame();scrubbing=false;selectionEnd=undefined;durationHint=Number.isFinite(duration)&&duration>0?duration:0;
       for(const target of [elements.audio,elements.video]){target.pause();target.removeAttribute('src');target.load();}
       media=video?elements.video:elements.audio;
       elements.video.hidden=!video;
@@ -59,6 +77,7 @@ export function setupPlayer(elements: Elements) {
     },
     playSelection(start:number,end:number){selectionEnd=end;media.currentTime=start;void play();},
     setDisabled(value:boolean){disabled=value;update();},
-    clear(){selectionEnd=undefined;for(const target of [elements.audio,elements.video]){target.pause();target.removeAttribute('src');target.load();}elements.video.hidden=true;setExpanded(false);update();},
+    setDurationHint(duration:number){durationHint=Number.isFinite(duration)&&duration>0?duration:0;update();},
+    clear(){cancelFrame();scrubbing=false;durationHint=0;selectionEnd=undefined;for(const target of [elements.audio,elements.video]){target.pause();target.removeAttribute('src');target.load();}elements.video.hidden=true;setExpanded(false);update();},
   };
 }

@@ -16,9 +16,9 @@ class Media extends Element {
   async play(){this.paused=false;this.dispatchEvent(new Event('play'));}
   load(){this.dispatchEvent(new Event('loadedmetadata'));}
 }
-function fixture(){
+function fixture(frames?:{request(callback:FrameRequestCallback):number;cancel(id:number):void}){
   const root=new Element(),audio=new Media(),video=new Media(),play=new Element(),expand=new Element(),seek=new Element(),time=new Element();
-  const player=setupPlayer({root:root as unknown as HTMLElement,audio:audio as unknown as HTMLAudioElement,video:video as unknown as HTMLVideoElement,play:play as unknown as HTMLButtonElement,expand:expand as unknown as HTMLButtonElement,seek:seek as unknown as HTMLInputElement,time:time as unknown as HTMLElement,notice:()=>{}});
+  const player=setupPlayer({root:root as unknown as HTMLElement,audio:audio as unknown as HTMLAudioElement,video:video as unknown as HTMLVideoElement,play:play as unknown as HTMLButtonElement,expand:expand as unknown as HTMLButtonElement,seek:seek as unknown as HTMLInputElement,time:time as unknown as HTMLElement,notice:()=>{},frames});
   return {player,root,audio,video,play,expand,seek,time};
 }
 test('voice uses audio and inline expansion keeps the same player and recording mounted',()=>{
@@ -36,4 +36,31 @@ test('play, seek and selected-range preview use the active media and stop at the
   f.seek.value='12';f.seek.oninput!();assert.equal(f.audio.currentTime,12);
   f.player.playSelection(4,6);await Promise.resolve();assert.equal(f.audio.currentTime,4);f.audio.currentTime=6;f.audio.dispatchEvent(new Event('timeupdate'));assert.equal(f.audio.paused,true);
   f.player.clear();assert.equal(f.audio.getAttribute('src'),null);assert.equal(f.play.disabled,true);
+});
+
+test('video progress and seeking use the captured duration when metadata duration is Infinity or NaN',()=>{
+  for(const duration of [Infinity,NaN]){
+    const f=fixture();f.video.duration=duration;f.player.setSource('blob:video',true,46.08);
+    assert.equal(f.seek.disabled,false);assert.equal(Number(f.seek.max),46.08);
+    f.video.currentTime=15;f.video.dispatchEvent(new Event('timeupdate'));
+    assert.equal(Number(f.seek.value),15);assert.equal(f.time.textContent,'00:15.00 / 00:46.08');
+    f.seek.value='25';f.seek.oninput!();assert.equal(f.video.currentTime,25);
+    f.player.setDurationHint(48);assert.equal(Number(f.seek.max),48);
+  }
+});
+test('video bar advances on animation frames between sparse native timeupdate events and stops the loop on pause',async()=>{
+  let next=0;const callbacks=new Map<number,FrameRequestCallback>();
+  const f=fixture({request:callback=>{callbacks.set(++next,callback);return next;},cancel:id=>{callbacks.delete(id);}});
+  f.video.duration=Infinity;f.player.setSource('blob:video',true,60);f.play.onclick!();await Promise.resolve();
+  assert.equal(callbacks.size,1);f.video.currentTime=10.5;
+  const [id,callback]=[...callbacks.entries()][0];callbacks.delete(id);callback(1000);
+  assert.equal(Number(f.seek.value),10.5);assert.equal(f.time.textContent,'00:10.50 / 01:00.00');assert.equal(callbacks.size,1);
+  f.video.pause();assert.equal(callbacks.size,0);
+});
+test('finite metadata takes precedence and pointer dragging is not overwritten by playback updates',()=>{
+  const f=fixture();f.player.setSource('blob:video',true,60);f.video.duration=45;f.video.dispatchEvent(new Event('durationchange'));
+  assert.equal(Number(f.seek.max),45);
+  f.seek.dispatchEvent(new Event('pointerdown'));f.seek.value='20';f.video.currentTime=8;f.video.dispatchEvent(new Event('timeupdate'));
+  assert.equal(f.seek.value,'20');f.seek.oninput!();assert.equal(f.video.currentTime,20);
+  f.seek.dispatchEvent(new Event('pointerup'));f.player.clear();assert.equal(f.play.disabled,true);
 });
