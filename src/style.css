@@ -8,3 +8,5 @@
 #botDelivery summary{font-size:14px;cursor:pointer;min-height:32px;line-height:1.6}
 #botDelivery label{font-size:13px;display:block;margin-top:12px}
 #channelTarget{display:block;width:100%;padding:13px;border:1px solid #354354;border-radius:10px;background:#0d1622;color:#fff;font:inherit;margin:8px 0 12px}
+.recordingName{margin:22px 4px 0}.recordingName label{font-size:14px;font-weight:600}.recordingName input{display:block;width:100%;padding:14px;font:inherit;color:#fff;background:#141e2b;border:1px solid #354354;border-radius:12px;margin:8px 0}.recordingName small{line-height:1.5}
+#voiceParts{padding:14px;border:1px solid #866841;border-radius:12px;margin:16px 0}#voiceParts audio{display:block;width:100%;margin:14px 0 8px}#voiceParts a{display:block;color:#7de2bc;min-height:44px;padding:10px 0}

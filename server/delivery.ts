@@ -1,5 +1,6 @@
 import { ApiError } from './auth';
 import { telegram } from './telegram';
+import {recordingTitle, mediaExtension} from '../src/naming';
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 export interface Channel { id: number; type: string; title?: string; username?: string }
@@ -37,6 +38,6 @@ export function validateMedia(file: File): void {
 }
 
 export function safeFilename(file: File): string {
-  const ext: Record<string,string> = {'audio/wav':'wav','audio/x-wav':'wav','audio/webm':'webm','audio/mp4':'m4a','audio/ogg':'ogg','video/mp4':'mp4','video/webm':'webm'};
-  return `edited-recording.${ext[file.type.split(';')[0].toLowerCase()] ?? 'bin'}`;
+  const stem=recordingTitle(file.name).replace(/\.(wav|webm|m4a|mp4|ogg)$/i,'')||'edited-recording';
+  return `${stem}.${mediaExtension(file.type)}`;
 }

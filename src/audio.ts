@@ -19,3 +19,18 @@ export function wav(buffer: AudioBuffer): Blob {
   str(0,'RIFF'); view.setUint32(4,36+n,true);str(8,'WAVE');str(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,buffer.numberOfChannels,true);view.setUint32(24,buffer.sampleRate,true);view.setUint32(28,buffer.sampleRate*buffer.numberOfChannels*2,true);view.setUint16(32,buffer.numberOfChannels*2,true);view.setUint16(34,16,true);str(36,'data');view.setUint32(40,n,true);
   for(let i=0,p=44;i<buffer.length;i++)for(let c=0;c<buffer.numberOfChannels;c++,p+=2){const s=Math.max(-1,Math.min(1,buffer.getChannelData(c)[i]));view.setInt16(p,s<0?s*32768:s*32767,true);}return new Blob([view.buffer],{type:'audio/wav'});
 }
+
+export function joinAudioBuffers(ctx: BaseAudioContext, parts: AudioBuffer[]): AudioBuffer {
+  if (!parts.length) throw new Error('No captured audio to combine.');
+  const rate=parts[0].sampleRate;
+  if(parts.some(p=>p.sampleRate!==rate))throw new Error('Audio parts must be decoded at the same sample rate.');
+  const channels=Math.max(...parts.map(p=>p.numberOfChannels));
+  const length=parts.reduce((sum,p)=>sum+p.length,0);
+  const output=ctx.createBuffer(channels,length,rate);
+  let offset=0;
+  for(const part of parts){
+    for(let channel=0;channel<channels;channel++)output.getChannelData(channel).set(part.getChannelData(Math.min(channel,part.numberOfChannels-1)),offset);
+    offset+=part.length;
+  }
+  return output;
+}

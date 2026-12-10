@@ -47,6 +47,12 @@ The official Telegram JavaScript SDK provides signed launch data and optional wr
 
 ## Record and edit
 
+- **Recording name** is available before and after recording. It is retained with local recovery data and used for downloads, OS sharing, Telegram document filenames, and message captions. Unsafe filename characters are sanitized, and blank names get an automatic fallback.
+- **Voice interruption recovery:** each pause finalizes an independent encoded audio part and releases the old microphone. Resume reacquires microphone permission/access as needed, creates a fresh audio context/analysis graph and MediaRecorder, and appends a new part. A denied, ended, or still-muted microphone leaves the session paused with earlier parts retained. Stops caused by input loss remain resumable.
+- Voice Stop decodes each part independently at the context sample rate and joins the PCM samples in order, without adding the call's elapsed time. Independent MP4/WebM containers are not byte-concatenated. Browser encoder padding may affect joins; listen before sending. If any part cannot decode, all parts get separate preview/download controls and the main export is explicitly labeled part 1 only, rather than silently omitting a failed part.
+- If a voice recorder produces no nonempty chunks for 12 seconds, it pauses with a visible notice and offers a fresh microphone on Resume. This is a liveness safeguard, not speech/silence detection. Browser chunk timing is approximate. A missing stop event has an 8-second finalization timeout; available bytes are retained but that part may be incomplete. Incoming calls, OS restrictions, and forced web-view termination can still prevent further recording.
+- The new segmented resume path is for **voice mode**. Video still uses a single recording stream and may require stopping/exporting and making a new video after camera/microphone input ends.
+
 - Voice: permission only after Record; Record, Pause/Resume, Stop, Play/pause, confirmed Delete.
 - Timer, live audio activity, decoded waveform, labeled start/end fields in seconds and range sliders. Selection summary uses minutes and seconds; 05:15 is 315 seconds.
 - Select boundaries first, then tap Delete, Mute, or Beep. Empty/invalid selections cannot edit. Start/end can also be marked from the playback position, and Play selection previews the range.
@@ -84,7 +90,7 @@ Changing the channel invalidates verification. Ordinary subscribers, administrat
 
 ## Recovery and export limitations
 
-IndexedDB periodically saves original encoded chunks and mode. Recovery is best effort, not a durable backup. Data belongs to this origin and browser/web view. Private mode, OS eviction, quota, calls, app termination, or delayed chunk events can prevent saving; forced closure can lose the tail or container finalization and leave an unplayable partial file. Recording through calls or screen lock is not promised.
+IndexedDB periodically saves original encoded voice parts, current encoded chunks, mode, and recording name. Recovery is best effort, not a durable backup. Data belongs to this origin and browser/web view. Private mode, OS eviction, quota, calls, app termination, or delayed chunk events can prevent saving; forced closure can lose the tail or container finalization and leave an unplayable partial file. Recording through calls or screen lock is not promised.
 
 Only originals are saved. Edits/undo/export files live in memory until downloaded/shared. Delete clears local recovery; Clear saved recovery data leaves the in-memory preview available. Local storage is not application-encrypted. Browser and Telegram web-view storage are separate: open an external browser before recording if your web view cannot capture or export.
 
@@ -98,7 +104,7 @@ For recording/editing/download only, this repository can still be built on Pages
 
 ## Validation and release checks
 
-Tests cover exact audio edit boundaries, selection retention, Telegram HMAC and expiration, forged recipients, channel/user/bot permissions, limits, token-error redaction, missing configuration, API routing, and mocked self/channel delivery. Tests do not send actual Telegram messages. Production frontend build and Worker deployment dry-run should be checked before publishing.
+Tests cover named export/attachment sanitization, fresh microphone capture after simulated calls, denied/muted/ended inputs, stall/stop-timeout handling, final chunk ordering, duplicate Resume prevention, PCM part joining, exact audio edit boundaries, selection retention, Telegram HMAC and expiration, forged recipients, channel/user/bot permissions, limits, token-error redaction, missing configuration, API routing, and mocked self/channel delivery. Tests do not send actual Telegram messages. Production frontend build and Worker deployment dry-run should be checked before publishing.
 
 The user has opened the previous version in Telegram; that does not verify this new delivery code on physical devices. Before release, test actual iPhone and Android Telegram clients: recording/editing, permissions/calls/lock/background, partial recovery/storage failure, download/share, upload to own chat, write permission denied/blocked bot, file limits, failed/uncertain delivery, channel owner vs posting admin vs member, revoked posting permissions, channel title confirmation, and absence of duplicates. Verify video codecs/sync and exact exported duration on each target client. Native voice/video-note delivery remains unverified and unimplemented.
 

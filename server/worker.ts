@@ -60,7 +60,7 @@ export function createWorker(fetcher: typeof fetch = fetch) {
         // Always send as a document. No unverified voice/video-note claims, and no
         // accepting a client-provided recipient for private-chat delivery.
         const upload=new FormData();upload.set('chat_id',String(chatId));upload.set('document',file,safeFilename(file));
-        upload.set('caption','Edited recording · Note Studio');
+        upload.set('caption',`${safeFilename(file).replace(/\.[^.]+$/,'')} · Note Studio`);
         const result=await telegram<{message_id:number;chat:{id:number}}>(env.TELEGRAM_BOT_TOKEN,'sendDocument',upload,fetcher);
         return json({sent:true,messageId:result.message_id,destinationTitle,format:'document'});
       }catch(e){
