@@ -12,6 +12,7 @@ interface Options {
   isBusy(): boolean;
   setBusy(value: boolean): void;
   notice(message: string): void;
+  captionChanged?(): void;
 }
 interface Channel { id: number; title: string; username?: string }
 const MAX_FILE_BYTES=20*1024*1024;
@@ -111,5 +112,6 @@ export function setupTelegramDelivery(options: Options) {
     if(options.isBusy()||!app?.requestWriteAccess)return;
     app.requestWriteAccess(granted=>status(granted?'Bot message permission granted. You can now send your recording.':'Bot messages were not enabled. Start or unblock @TeleVoiceRecorderBot before sending.'));
   };
-  update();return {update};
+  element<HTMLTextAreaElement>('sendCaption').oninput=()=>options.captionChanged?.();
+  update();return {update,getCaption:()=>element<HTMLTextAreaElement>('sendCaption').value,setCaption:(value:string)=>{element<HTMLTextAreaElement>('sendCaption').value=value;}};
 }

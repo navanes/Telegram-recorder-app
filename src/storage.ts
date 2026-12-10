@@ -1,4 +1,39 @@
-export interface Draft { mode: 'audio'|'video'; chunks: Blob[]; seconds: number; date: number; name?: string; segments?: Blob[] }
-const db = new Promise<IDBDatabase>((resolve,reject)=>{const r=indexedDB.open('note-studio',1);r.onupgradeneeded=()=>r.result.createObjectStore('draft');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
-export async function saved():Promise<Draft|undefined>{const d=await db;return new Promise((res,rej)=>{const r=d.transaction('draft').objectStore('draft').get('current');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
-export async function save(draft?:Draft){const d=await db;await new Promise<void>((res,rej)=>{const t=d.transaction('draft','readwrite');const s=t.objectStore('draft');if(draft)s.put(draft,'current');else s.delete('current');t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});}
+import type {EditorDraft} from './draft';
+export interface Draft {
+  mode:'audio'|'video';chunks:Blob[];seconds:number;date:number;
+  name?:string;segments?:Blob[];editor?:EditorDraft;
+}
+
+export function createDraftStore(factory?:IDBFactory,name='note-studio'){
+  let database:Promise<IDBDatabase>|undefined;
+  function open(){
+    return database??=new Promise<IDBDatabase>((resolve,reject)=>{
+      const provider=factory??globalThis.indexedDB;
+      if(!provider){reject(new Error('IndexedDB unavailable'));return;}
+      const request=provider.open(name,1);
+      request.onupgradeneeded=()=>request.result.createObjectStore('draft');
+      request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+    });
+  }
+  return {
+    async saved():Promise<Draft|undefined>{
+      const db=await open();return new Promise((resolve,reject)=>{
+        const request=db.transaction('draft').objectStore('draft').get('current');
+        request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+      });
+    },
+    async save(draft?:Draft){
+      const db=await open();await new Promise<void>((resolve,reject)=>{
+        // One transaction replaces originals, edited export and edit metadata
+        // atomically, so a new recording cannot inherit another one's edits.
+        const transaction=db.transaction('draft','readwrite');const store=transaction.objectStore('draft');
+        if(draft)store.put(draft,'current');else store.delete('current');
+        transaction.oncomplete=()=>resolve();transaction.onerror=()=>reject(transaction.error);transaction.onabort=()=>reject(transaction.error??new Error('Draft transaction aborted'));
+      });
+    },
+    async close(){if(database){(await database).close();database=undefined;}},
+  };
+}
+const store=createDraftStore();
+export const saved=store.saved;
+export const save=store.save;
