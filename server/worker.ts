@@ -1,5 +1,5 @@
 import { ApiError, authenticate } from './auth';
-import { authorizedChannel, channelReference, MAX_FILE_BYTES, safeFilename, validateMedia } from './delivery';
+import { authorizedChannel, channelReference, MAX_FILE_BYTES, safeFilename, validateMedia, validateCaption } from './delivery';
 import { telegram } from './telegram';
 
 interface Env {
@@ -51,6 +51,7 @@ export function createWorker(fetcher: typeof fetch = fetch) {
         const file=form.get('file');
         if(!(file instanceof File))throw new ApiError(400,'Select a recording first.');
         validateMedia(file);
+        const caption=validateCaption(form.get('caption'));
         const destination=form.get('destination');
         let chatId=user.id,destinationTitle='your private bot chat';
         if(destination==='channel'){
@@ -60,7 +61,7 @@ export function createWorker(fetcher: typeof fetch = fetch) {
         // Always send as a document. No unverified voice/video-note claims, and no
         // accepting a client-provided recipient for private-chat delivery.
         const upload=new FormData();upload.set('chat_id',String(chatId));upload.set('document',file,safeFilename(file));
-        upload.set('caption',`${safeFilename(file).replace(/\.[^.]+$/,'')} · Note Studio`);
+        if(caption)upload.set('caption',caption);
         const result=await telegram<{message_id:number;chat:{id:number}}>(env.TELEGRAM_BOT_TOKEN,'sendDocument',upload,fetcher);
         return json({sent:true,messageId:result.message_id,destinationTitle,format:'document'});
       }catch(e){

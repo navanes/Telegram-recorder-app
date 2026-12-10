@@ -82,3 +82,18 @@ test('static assets still load and unknown API paths do not fall back to HTML',a
   const worker=createWorker();assert.equal(await (await worker.fetch(new Request(origin),env)).text(),'static app');
   assert.equal((await worker.fetch(request('/api/missing',{}),env)).status,404);
 });
+
+test('user captions reach Telegram verbatim as plain text for self and channel delivery',async()=>{
+  for(const destination of ['self','channel']){
+    const mock=mockTelegram();const form=upload(destination,destination==='channel'?'@testchannel':undefined);form.set('caption','Interview\n<not HTML> & notes 🎙️');
+    const response=await createWorker(mock.fetcher).fetch(request('/api/send',form),env);assert.equal(response.status,200);
+    const send=mock.calls.find(c=>c.method==='sendDocument')!.data as FormData;
+    assert.equal(send.get('caption'),'Interview\n<not HTML> & notes 🎙️');assert.equal(send.get('parse_mode'),null);
+  }
+});
+test('oversized captions are rejected before contacting Telegram and blank captions are omitted',async()=>{
+  const mock=mockTelegram();const form=upload();form.set('caption','a'.repeat(1025));
+  assert.equal((await createWorker(mock.fetcher).fetch(request('/api/send',form),env)).status,400);assert.equal(mock.calls.length,0);
+  const blank=upload();blank.set('caption','   ');assert.equal((await createWorker(mock.fetcher).fetch(request('/api/send',blank),env)).status,200);
+  assert.equal((mock.calls[0].data as FormData).get('caption'),null);
+});

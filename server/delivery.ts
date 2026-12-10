@@ -41,3 +41,12 @@ export function safeFilename(file: File): string {
   const stem=recordingTitle(file.name).replace(/\.(wav|webm|m4a|mp4|ogg)$/i,'')||'edited-recording';
   return `${stem}.${mediaExtension(file.type)}`;
 }
+
+export function validateCaption(value: FormDataEntryValue|null): string {
+  if(value===null)return '';
+  if(typeof value!=='string')throw new ApiError(400,'Caption must be plain text.');
+  const caption=value.replace(/\r\n?/g,'\n').trim();
+  if([...caption].length>1024)throw new ApiError(400,'Caption must be 1,024 characters or fewer.');
+  if(caption.includes('\u0000'))throw new ApiError(400,'Caption contains an unsupported character.');
+  return caption;
+}

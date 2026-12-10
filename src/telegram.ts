@@ -23,7 +23,7 @@ export function setupTelegramDelivery(options: Options) {
   const root=document.getElementById('botDelivery')!;
   root.innerHTML=`<h3>Send through Telegram</h3>
     <p class="subtle">Only when you tap Send or Publish, the current edited file is uploaded through our Cloudflare server to Telegram. It is sent as a regular file, not a native voice/video-note bubble. Maximum 20 MiB; larger recordings can still be downloaded.</p>
-    <button id="sendToBot" class="primary">Send to my bot chat</button>
+    <label for="sendCaption">Caption (optional)</label><textarea id="sendCaption" rows="3" maxlength="1024" placeholder="Add a caption to your recording…"></textarea><p class="subtle">Up to 1,024 characters. Included in bot-chat and channel posts.</p><button id="sendToBot" class="primary">Send to my bot chat</button>
     <button id="allowBotMessages">Allow bot messages</button>
     <p id="telegramContext" class="subtle"></p>
     <details><summary>Publish to a channel · admins only</summary>
@@ -44,6 +44,7 @@ export function setupTelegramDelivery(options: Options) {
   const status=(text:string)=>{element('deliveryStatus').textContent=text;options.notice(text);};
   function update(){
     const blocked=options.isBusy()||!inside;
+    element<HTMLTextAreaElement>('sendCaption').disabled=options.isBusy();
     element<HTMLButtonElement>('sendToBot').disabled=blocked||!options.hasRecording();
     element<HTMLButtonElement>('allowBotMessages').disabled=blocked||!app?.requestWriteAccess||app?.isVersionAtLeast?.('6.9')===false;
     element<HTMLButtonElement>('checkChannel').disabled=blocked;
@@ -81,14 +82,15 @@ export function setupTelegramDelivery(options: Options) {
   }
   async function send(destination:'self'|'channel'){
     const file=options.getFile();
+    const caption=element<HTMLTextAreaElement>('sendCaption').value.trim();
     if(file.size>MAX_FILE_BYTES)throw new Error('This file is larger than 20 MiB. Download it and attach it manually in Telegram.');
     if(uncertain&&!confirm('Check your destination chat first. A previous attempt may already have delivered this recording. Send another copy?'))return;
     let channel:Channel|undefined;
     if(destination==='channel'){
       channel=await verify();
-      if(!confirm(`Publish this edited recording as a file to “${channel.title}”${channel.username?` (@${channel.username})`:''}? Channel subscribers will be able to access it.`))return;
+      if(!confirm(`Publish “${file.name}” as a file to “${channel.title}”${channel.username?` (@${channel.username})`:''}? Channel subscribers will be able to access it.`))return;
     }
-    const form=new FormData();form.set('destination',destination);form.set('file',file);
+    const form=new FormData();form.set('destination',destination);form.set('file',file);form.set('caption',caption);
     if(channel)form.set('channel',String(channel.id));
     status(destination==='self'?'Uploading the edited file to your private bot chat…':`Publishing to ${channel!.title}…`);
     uncertain=true;
