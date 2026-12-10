@@ -20,7 +20,7 @@ export function isEditorDraft(value:unknown):value is EditorDraft {
   const draft=value as EditorDraft;
   const range=(v:TimeRange)=>v&&Number.isFinite(v.start)&&Number.isFinite(v.end)&&v.start>=0&&v.end>=0;
   return draft.version===1&&draft.original instanceof Blob&&draft.output instanceof Blob
-    &&Array.isArray(draft.history)&&draft.history.every(edit=>edit&&['beep','mute','delete'].includes(edit.kind)&&range(edit.range)&&edit.range.end>edit.range.start)
+    &&Array.isArray(draft.history)&&draft.history.every(edit=>edit&&['beep','mute','delete','denoise','trim'].includes(edit.kind)&&range(edit.range)&&edit.range.end>edit.range.start)
     &&range(draft.selection)&&typeof draft.caption==='string'&&typeof draft.partialExport==='boolean'
-    &&(draft.activeAction===undefined||['beep','mute','delete'].includes(draft.activeAction));
+    &&(draft.activeAction===undefined||['beep','mute','delete','denoise','trim'].includes(draft.activeAction));
 }

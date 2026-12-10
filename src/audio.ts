@@ -1,7 +1,10 @@
-export type Edit = 'delete' | 'mute' | 'beep';
+import {denoiseSamples} from './denoise';
+export type Edit = 'delete' | 'mute' | 'beep' | 'denoise' | 'trim';
 export function editSamples(input: Float32Array, rate: number, start: number, end: number, kind: Edit): Float32Array {
+  if(kind==='denoise')return denoiseSamples(input,rate,start,end);
   const a = Math.max(0, Math.min(input.length, Math.round(start * rate)));
   const b = Math.max(a, Math.min(input.length, Math.round(end * rate)));
+  if(kind==='trim')return input.slice(a,b);
   if (kind === 'delete') { const out = new Float32Array(input.length - (b-a)); out.set(input.subarray(0,a)); out.set(input.subarray(b),a); return out; }
   const out = input.slice();
   for (let i=a; i<b; i++) out[i] = kind === 'mute' ? 0 : 0.22 * Math.sin(2*Math.PI*880*(i-a)/rate);

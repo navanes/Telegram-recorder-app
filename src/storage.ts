@@ -1,7 +1,7 @@
 import type {EditorDraft} from './draft';
 export interface Draft {
   mode:'audio'|'video';chunks:Blob[];seconds:number;date:number;
-  name?:string;segments?:Blob[];editor?:EditorDraft;
+  retainInLibrary?:boolean;recordingId?:string;created?:number;name?:string;segments?:Blob[];editor?:EditorDraft;
 }
 
 export function createDraftStore(factory?:IDBFactory,name='note-studio'){

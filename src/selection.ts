@@ -15,6 +15,7 @@ export function validRange(range: TimeRange, duration: number): boolean {
 export function rangeAfterEdit(range: TimeRange, kind: Edit, duration: number): TimeRange {
   // Deletion removes the selected time span. Collapse the selection at the splice
   // rather than silently selecting other audio for the next operation.
+  if(kind==='trim')return {start:0,end:duration};
   return clampRange(kind === 'delete' ? { start: range.start, end: range.start } : range, duration);
 }
 

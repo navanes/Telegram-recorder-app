@@ -1,7 +1,7 @@
-export function noiseConstraints(enabled:boolean,supported:MediaTrackSupportedConstraints):MediaTrackConstraints|true {
+export function noiseConstraints(enabled:boolean):MediaTrackConstraints {
   // Prefer the requested setting, without making access fail on devices that
   // cannot satisfy it. Do not silently enable gain control or echo processing.
-  return supported.noiseSuppression?{noiseSuppression:{ideal:enabled}}:true;
+  return {noiseSuppression:{ideal:enabled}};
 }
 interface Options {
   input:HTMLInputElement;
@@ -12,21 +12,20 @@ interface Options {
 const KEY='note-studio.noise-reduction';
 export function setupNoiseReduction(options:Options){
   const supported=!!options.supported.noiseSuppression;
-  try{options.input.checked=supported&&options.storage?.getItem(KEY)==='true';}catch{options.input.checked=false;}
+  try{options.input.checked=options.storage?.getItem(KEY)==='true';}catch{options.input.checked=false;}
   let report='';
   function describe(){
-    options.status.textContent=!supported?'This browser does not expose noise reduction. You can still record using its normal microphone settings.':report||(options.input.checked?'Noise reduction will be requested for new audio. Existing recorded audio is unchanged.':'Noise reduction is off for new audio. Device processing may still apply.');
+    options.status.textContent=report||(!supported?'This browser does not advertise noise reduction support. Your preference will be requested for new audio, but Telegram or the phone may ignore it. ': '')+(options.input.checked?'Noise reduction will be requested for new audio. Existing recorded audio is unchanged.':'Noise reduction is off for new audio. Device processing may still apply.');
   }
   options.input.onchange=()=>{
     try{options.storage?.setItem(KEY,String(options.input.checked));}catch{}
     report='';describe();
   };
-  describe();options.input.disabled=!supported;
+  describe();options.input.disabled=false;
   return {
-    update(locked:boolean){options.input.disabled=locked||!supported;},
-    audio(){report='';describe();return noiseConstraints(options.input.checked,options.supported);},
+    update(locked:boolean){options.input.disabled=locked;},
+    audio(){report='';describe();return noiseConstraints(options.input.checked);},
     inspect(stream:MediaStream){
-      if(!supported)return;
       let actual:boolean|undefined;
       try{actual=stream.getAudioTracks()[0]?.getSettings?.().noiseSuppression;}catch{}
       if(actual===options.input.checked)report=actual?'Microphone reports noise reduction enabled. Results vary; it cannot remove every background sound.':'Microphone reports noise reduction disabled.';

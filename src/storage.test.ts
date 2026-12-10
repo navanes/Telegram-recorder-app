@@ -51,3 +51,20 @@ test('edited video can be restored from saved output without requiring a new cam
 test('unavailable storage rejects rather than reporting a successful save',async()=>{
   const store=createDraftStore(undefined as unknown as IDBFactory);await assert.rejects(store.save(draft()));
 });
+
+test('continued recording retains edited baseline plus new parts in recovery and replaces its library identity',async()=>{
+ const {createRecordingLibrary}=await import('./recordings');
+ const name=crypto.randomUUID(),recovery=createDraftStore(indexedDB,name),library=createRecordingLibrary(indexedDB,name+'-library');
+ const current=draft();current.recordingId='same-recording';current.created=100;
+ await library.put({id:current.recordingId,created:100,draft:current});
+ const baseline=current.editor!.output;
+ const interrupted:Draft={...current,editor:undefined,segments:[baseline,new Blob(['new finished part'])],chunks:[new Blob(['latest chunk'])]};
+ await recovery.save(interrupted);await recovery.close();
+ const reopened=createDraftStore(indexedDB,name),restored=(await reopened.saved())!;
+ assert.deepEqual(await restored.segments![0].arrayBuffer(),await baseline.arrayBuffer());
+ assert.equal(await restored.segments![1].text(),'new finished part');assert.equal(await restored.chunks[0].text(),'latest chunk');
+ current.editor!.output=new Blob(['combined edited base and appended audio']);current.editor!.history=[];
+ await library.put({id:current.recordingId,created:100,draft:current});
+ assert.equal((await library.list()).length,1);assert.equal((await library.list())[0].id,'same-recording');
+ await reopened.close();await library.close();
+});

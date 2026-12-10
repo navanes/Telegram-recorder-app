@@ -9,7 +9,7 @@
     "preview": "vite preview --host 127.0.0.1 --port 4180 --strictPort",
     "test": "node --import tsx --test src/*.test.ts server/*.test.ts",
     "dev:worker": "wrangler dev --ip 127.0.0.1 --port 8788",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy --keep-vars"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

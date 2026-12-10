@@ -33,3 +33,12 @@ test('edits after a delete refer to the shortened timeline and undo restores cut
   assert.deepEqual(result.getChannelData(0).slice(300),original.getChannelData(0).slice(400));
   const undo=replayEdits(ctx,original,[cut]);assert.deepEqual(undo.getChannelData(0).slice(200,300),original.getChannelData(0).slice(300,400));
 });
+
+test('trim after mute replays and undo restores the removed beginning and end',()=>{
+ const original=buffer(new Float32Array(1000).fill(.5));
+ const edits:AppliedEdit[]=[{kind:'mute',range:{start:2,end:3}},{kind:'trim',range:{start:1,end:5}}];
+ const result=replayEdits(ctx,original,edits);
+ assert.equal(result.length,400);assert.ok(result.getChannelData(0).slice(100,200).every(x=>x===0));
+ const undo=replayEdits(ctx,original,edits.slice(0,-1));assert.equal(undo.length,1000);
+ assert.ok(undo.getChannelData(0).slice(0,200).every(x=>x===.5));
+});

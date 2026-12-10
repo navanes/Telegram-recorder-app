@@ -16,3 +16,9 @@ test('independent audio parts join without missing samples or a synthetic call g
   const joined=joinAudioBuffers(ctx,[create([[1,2],[3,4]]),create([[5,6,7]])]);
   assert.deepEqual(Array.from(joined.getChannelData(0)),[1,2,5,6,7]);assert.deepEqual(Array.from(joined.getChannelData(1)),[3,4,5,6,7]);
 });
+
+test('trim keeps only the selected samples without changing the original',()=>{
+ const source=Float32Array.from([0,.1,.2,.3,.4,.5]);
+ assert.deepEqual(editSamples(source,10,.11,.39,'trim'),source.slice(1,4));
+ assert.equal(source.length,6);
+});

@@ -1,6 +1,9 @@
+import {keepTelegramExpanded} from './telegram-viewport';
 interface TelegramWebApp {
   initData: string;
   ready(): void;
+  expand?:()=>void;
+  disableVerticalSwipes?:()=>void;
   requestWriteAccess?: (callback: (granted: boolean) => void) => void;
   isVersionAtLeast?: (version: string) => boolean;
 }
@@ -22,24 +25,26 @@ class DeliveryError extends Error {
 
 export function setupTelegramDelivery(options: Options) {
   const root=document.getElementById('botDelivery')!;
-  root.innerHTML=`<h3>Send through Telegram</h3>
-    <p class="subtle">Only when you tap Send or Publish, the current edited file is uploaded through our Cloudflare server to Telegram. It is sent as a regular file, not a native voice/video-note bubble. Maximum 20 MiB; larger recordings can still be downloaded.</p>
-    <label for="sendCaption">Caption (optional)</label><textarea id="sendCaption" rows="3" maxlength="1024" placeholder="Add a caption to your recording…"></textarea><p class="subtle">Up to 1,024 characters. Included in bot-chat and channel posts.</p><button id="sendToBot" class="primary">Send to my bot chat</button>
-    <button id="allowBotMessages">Allow bot messages</button>
+  root.innerHTML=`<h3>Send to Telegram</h3>
+    <p class="subtle">Send your edited recording as a file. Upload happens only when you tap Send. Maximum file size: 20 MB.</p>
+    <label for="sendCaption">Caption (optional)</label><textarea id="sendCaption" rows="3" maxlength="1024" placeholder="Add a caption to your recording…"></textarea><p class="subtle">Included with your recording.</p><button id="sendToBot" class="primary">Send to my Telegram</button>
+    <button id="allowBotMessages">Enable Telegram delivery</button>
     <p id="telegramContext" class="subtle"></p>
-    <details><summary>Publish to a channel · admins only</summary>
+    <details><summary>Send to a channel</summary>
       <p class="subtle">Add @TeleVoiceRecorderBot to your channel as an administrator with Post Messages permission. You must also be its owner or an admin with posting rights. For private channels, enter the numeric -100… channel ID.</p>
       <label for="channelTarget">Channel @username or ID</label>
       <input id="channelTarget" type="text" placeholder="@yourchannel" autocomplete="off" spellcheck="false" maxlength="64">
-      <button id="checkChannel">Verify channel</button>
-      <p id="channelStatus" role="status" class="subtle">Verify a destination before publishing.</p>
-      <button id="publishChannel" disabled>Publish to channel…</button>
+      <button id="checkChannel">Check channel</button>
+      <p id="channelStatus" role="status" class="subtle">Choose a channel, then tap Check channel.</p>
+      <button id="publishChannel" disabled>Send to channel…</button>
     </details>
     <p id="deliveryStatus" role="status" aria-live="polite" class="subtle"></p>`;
   const element=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
   const app=window.Telegram?.WebApp;
   const inside=!!app?.initData;
   app?.ready();
+  keepTelegramExpanded(app);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)keepTelegramExpanded(app);});
   let verified:Channel|undefined;
   let uncertain=false;
   const status=(text:string)=>{element('deliveryStatus').textContent=text;options.notice(text);};
@@ -47,6 +52,7 @@ export function setupTelegramDelivery(options: Options) {
     const blocked=options.isBusy()||!inside;
     element<HTMLTextAreaElement>('sendCaption').disabled=options.isBusy();
     element<HTMLButtonElement>('sendToBot').disabled=blocked||!options.hasRecording();
+    element<HTMLButtonElement>('allowBotMessages').hidden=!inside||!app?.requestWriteAccess||app?.isVersionAtLeast?.('6.9')===false;
     element<HTMLButtonElement>('allowBotMessages').disabled=blocked||!app?.requestWriteAccess||app?.isVersionAtLeast?.('6.9')===false;
     element<HTMLButtonElement>('checkChannel').disabled=blocked;
     element<HTMLInputElement>('channelTarget').disabled=blocked;
