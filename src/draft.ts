@@ -1,3 +1,4 @@
+import {isVoiceEffect} from './voice-effects';
 import type {AppliedEdit} from './edit-session';
 import type {Edit} from './audio';
 import type {TimeRange} from './selection';
@@ -20,7 +21,7 @@ export function isEditorDraft(value:unknown):value is EditorDraft {
   const draft=value as EditorDraft;
   const range=(v:TimeRange)=>v&&Number.isFinite(v.start)&&Number.isFinite(v.end)&&v.start>=0&&v.end>=0;
   return draft.version===1&&draft.original instanceof Blob&&draft.output instanceof Blob
-    &&Array.isArray(draft.history)&&draft.history.every(edit=>edit&&['beep','mute','delete','denoise','trim'].includes(edit.kind)&&range(edit.range)&&edit.range.end>edit.range.start&&(edit.ranges===undefined||Array.isArray(edit.ranges)&&edit.ranges.length>0&&edit.ranges.every(item=>range(item)&&item.end>item.start)))
+    &&Array.isArray(draft.history)&&draft.history.every(edit=>edit&&(['beep','mute','delete','denoise','trim'].includes(edit.kind)||edit.kind.startsWith('fx-')&&isVoiceEffect(edit.kind.slice(3)))&&range(edit.range)&&edit.range.end>edit.range.start&&(edit.ranges===undefined||Array.isArray(edit.ranges)&&edit.ranges.length>0&&edit.ranges.every(item=>range(item)&&item.end>item.start)))
     &&range(draft.selection)&&typeof draft.caption==='string'&&typeof draft.partialExport==='boolean'
-    &&(draft.activeAction===undefined||['beep','mute','delete','denoise','trim'].includes(draft.activeAction));
+    &&(draft.activeAction===undefined||(['beep','mute','delete','denoise','trim'].includes(draft.activeAction)||draft.activeAction.startsWith('fx-')&&isVoiceEffect(draft.activeAction.slice(3))));
 }
