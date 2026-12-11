@@ -180,3 +180,5 @@ Official references:
 - [Browser recording chunk timing and suspension limits](https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/dataavailable_event)
 
 Usage references: [Telegram webhooks](https://core.telegram.org/bots/api#setwebhook), [SQLite Durable Object migrations](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/).
+
+Noise cleanup now displays APPLIED / NOT APPLIED and ORIGINAL / EDITED preview states. Original comparison is disabled until edits exist. Applied cleanup cannot stack repeatedly; undo its history entry before retrying. Every cleanup asks for confirmation of a noise-only profile; selections longer than two seconds get a suggested quiet sample instead. The result reports measured attenuation in that sample, with a warning below 1 dB. This is sample energy reduction, not a speech-quality score, and does not guarantee audible improvement.
