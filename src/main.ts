@@ -1,4 +1,5 @@
 import './style.css';
+import {restoreSavedPreview} from './saved-preview';
 import {removeHistoryEdit,timelineMarks} from './edit-timeline';
 import {paintWaveform} from './waveform';
 import {setupApplyEdit} from './apply-edit';
@@ -57,7 +58,7 @@ function showActiveAction(){
     : 'Choose a section and an action, then tap Apply edit.';
 }
 const live=$<HTMLVideoElement>('live'), wave=$<HTMLCanvasElement>('wave');
-const player=setupPlayer({root:$('playback'),audio:$<HTMLAudioElement>('previewAudio'),video:$<HTMLVideoElement>('previewVideo'),play:$<HTMLButtonElement>('play'),expand:$<HTMLButtonElement>('expandPlayer'),seek:$<HTMLInputElement>('playbackSeek'),time:$('playbackTime'),playhead:$('waveformPlayhead'),speed:$<HTMLButtonElement>('playbackSpeed'),notice:text=>message(text)});
+const player=setupPlayer({root:$('playback'),audio:$<HTMLAudioElement>('previewAudio'),video:$<HTMLVideoElement>('previewVideo'),play:$<HTMLButtonElement>('play'),expand:$<HTMLButtonElement>('expandPlayer'),seek:$<HTMLInputElement>('playbackSeek'),time:$('playbackTime'),playhead:$('waveformPlayhead'),speed:$<HTMLButtonElement>('playbackSpeed'),beforePlay:()=>{if(ctx&&ctx.state!=='running')void ctx.resume().catch(()=>{});},notice:text=>message(text)});
 for(const id of ['previewAudio','previewVideo'])$(id).addEventListener('play',()=>{for(const {media} of libraryPlayers)media.pause();});
 const message=(s:string)=>{$('message').textContent=s;};
 const context=()=>ctx??=new AudioContext();
@@ -347,16 +348,19 @@ async function restoreSavedRecording(d:Draft){
     if(d.editor&&!isEditorDraft(d.editor))throw new Error('Unrecognized saved editor state');
     if(isEditorDraft(d.editor)){
       const snapshot=d.editor;
-      await load(snapshot.original);
-      recordingId=d.recordingId??crypto.randomUUID();recordingCreated=d.created??d.date;
+      original=snapshot.original;buffer=initial=undefined;history=[];
+      $('editor').hidden=false;
       partialExport=snapshot.partialExport;
-      // The stored edited export is authoritative. Do not silently fall back
-      // to the unedited original or re-encode video just to restore preview.
-      let edited:AudioBuffer|undefined;
-      try{edited=await context().decodeAudioData(await snapshot.output.arrayBuffer());}catch{}
+      const restored=await restoreSavedPreview(snapshot,{
+        show:blob=>setOutput(blob),
+        decode:async blob=>context().decodeAudioData(await blob.arrayBuffer()),
+      });
+      initial=restored.original;const edited=restored.edited;
       buffer=edited;history=snapshot.history.map(edit=>({kind:edit.kind,range:{...edit.range},...(edit.ranges?{ranges:edit.ranges.map(range=>({...range}))}:{})}));
       activeAction=snapshot.activeAction;delivery.setCaption(snapshot.caption);
-      setOutput(snapshot.output);ranges(snapshot.selection);
+      player.setDurationHint(edited?.duration??seconds);ranges(snapshot.selection);clock();
+      $('cut').hidden=$('trim').hidden=$('mute').hidden=mode==='video';
+      $('editHint').textContent=mode==='video'?'Add a beep to the selected audio. Keep the app open while saving the video.':'Choose a section and an action, then tap Apply edit.';
       $('editTools').hidden=!initial||!buffer;
       if(partialExport){const parts=[...voiceSegments];if(chunks.length)parts.push(new Blob(chunks,{type:chunks[0].type}));showPartLinks(parts);}
       message(buffer&&initial?`Recovered your edited recording and ${history.length} edit${history.length===1?'':'s'}. Undo is available.`:'Recovered the saved edited file. This browser cannot decode it for further editing, but playback/download remain available.');
@@ -384,6 +388,8 @@ setupUsage($('usagePanel'),()=>!recordingSession()&&!busy);
 async function openRecentRecording(draft:Draft){
   if(recordingSession()||busy)return;
   if(original&&!confirm('Open this saved recording? Your current completed recording stays in Recent recordings.'))return;
+  // Resume from the Open gesture, before storage/decoding loses activation.
+  try{void context().resume().catch(()=>{});}catch{}
   busy=true;controls();
   try{await persist;await restoreSavedRecording(draft);$('editor').scrollIntoView({behavior:'smooth',block:'start'});}
   catch(e){message(error(e));}finally{recovering=false;busy=false;controls();}

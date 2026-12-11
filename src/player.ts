@@ -11,6 +11,7 @@ interface Elements {
   time: HTMLElement;
   playhead?:HTMLElement;
   notice(message: string): void;
+  beforePlay?():void;
   frames?: { request(callback: FrameRequestCallback): number; cancel(id: number): void };
 }
 
@@ -71,7 +72,7 @@ export function setupPlayer(elements: Elements) {
     for(const event of ['loadedmetadata','durationchange','play','playing','pause','ended','emptied','seeked'])target.addEventListener(event,()=>{if(target!==media)return;update();if(media.paused)cancelFrame();else startFrames();});
     target.addEventListener('error',()=>{if(target===media)elements.notice('Playback could not load this file. The recording is retained; try downloading it.');});
   }
-  async function play(){try{await media.play();}catch{elements.notice('Playback could not start. Tap Play again, or download the recording.');}update();}
+  async function play(){try{elements.beforePlay?.();await media.play();}catch{elements.notice('Playback could not start. Tap Play again, or download the recording.');}update();}
   elements.play.onclick=()=>{if(disabled)return;selectionEnd=undefined;if(media.paused)void play();else media.pause();};
   elements.speed.onclick=()=>{if(disabled||media!==elements.audio||!media.getAttribute('src'))return;voiceRate=voiceRate===1?1.5:voiceRate===1.5?2:1;applyRate();};
   elements.expand.onclick=()=>{if(!disabled)setExpanded(!expanded);};
