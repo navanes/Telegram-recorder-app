@@ -12,9 +12,9 @@ const warnings:Record<QualityKind,Omit<QualityWarning,'kind'>>={
 // guarantee. Every result is advisory; this class cannot control the recorder.
 export class AudioQualityMonitor {
   private start=0;private previous=0;private baseline=0;private highRate=0;
-  private since=new Map<QualityKind,number>();private healthy=new Map<QualityKind,number>();
-  private latched=new Set<QualityKind>();private lastWarning=-Infinity;
-  reset(now:number){this.start=this.previous=now;this.baseline=this.highRate=0;this.since.clear();this.healthy.clear();this.latched.clear();this.lastWarning=-Infinity;}
+  private evidence=new Map<QualityKind,number>();private healthy=new Map<QualityKind,number>();
+  private latched=new Set<QualityKind>();private lastWarning=-Infinity;private lastKind?:QualityKind;
+  reset(now:number){this.start=this.previous=now;this.baseline=this.highRate=0;this.evidence.clear();this.healthy.clear();this.latched.clear();this.lastWarning=-Infinity;this.lastKind=undefined;}
   sample(samples:Float32Array,now:number,input:InputInfo={}):QualityWarning|undefined{
     if(!samples.length||now<this.previous)return;
     const dt=Math.min(500,now-this.previous);this.previous=now;
@@ -23,26 +23,29 @@ export class AudioQualityMonitor {
     if(!count)return;
     const rms=Math.sqrt(square/count);
     const previousBaseline=this.baseline;
-    this.baseline=Math.max(rms,this.baseline*Math.exp(-dt/20000));
+    this.baseline=Math.max(clipped/count<.02?rms:0,this.baseline*Math.exp(-dt/20000));
     const rate=Number.isFinite(input.sampleRate)&&(input.sampleRate??0)>0?input.sampleRate!:0;
     this.highRate=Math.max(this.highRate,rate);
     const conditions:Record<QualityKind,boolean>={
       quiet:rms<.003,
-      'level-drop':rms>=.003&&previousBaseline>.04&&rms<previousBaseline*.18,
+      'level-drop':rms>=.0003&&previousBaseline>.006&&rms<previousBaseline*.4,
       loud:clipped/count>=.02,
       'input-format':rate>0&&(rate<=16000||rate<this.highRate*.7),
     };
-    const minimum:Record<QualityKind,number>={quiet:8000,'level-drop':3000,loud:1200,'input-format':1000};
+    const minimum:Record<QualityKind,number>={quiet:8000,'level-drop':1800,loud:1200,'input-format':1000};
     for(const kind of ['loud','level-drop','quiet','input-format'] as const){
       if(!conditions[kind]){
-        this.since.delete(kind);
+        this.evidence.set(kind,Math.max(0,(this.evidence.get(kind)??0)-dt*.5));
         if(!this.healthy.has(kind))this.healthy.set(kind,now);
         if(now-this.healthy.get(kind)!>=3000)this.latched.delete(kind);
         continue;
       }
-      this.healthy.delete(kind);if(!this.since.has(kind))this.since.set(kind,now);
-      if(now-this.start<4000||now-this.since.get(kind)!<minimum[kind]||this.latched.has(kind)||now-this.lastWarning<45000)continue;
-      this.latched.add(kind);this.lastWarning=now;
+      this.healthy.delete(kind);this.evidence.set(kind,Math.min(minimum[kind],(this.evidence.get(kind)??0)+dt));
+    }
+    for(const kind of ['loud','level-drop','quiet','input-format'] as const){
+      const blocked=now-this.lastWarning<10000&&!(this.lastKind==='input-format'&&kind!=='input-format');
+      if(!conditions[kind]||now-this.start<4000||(this.evidence.get(kind)??0)<minimum[kind]||this.latched.has(kind)||blocked)continue;
+      this.latched.add(kind);this.lastWarning=now;this.lastKind=kind;
       return {kind,...warnings[kind]};
     }
   }
