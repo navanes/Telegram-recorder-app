@@ -11,9 +11,9 @@ test('normal input and short intentional pauses do not raise warnings',()=>{
   const monitor=new AudioQualityMonitor();monitor.reset(0);
   assert.deepEqual(feed(monitor,0,5000,.03,48000),[]);assert.deepEqual(feed(monitor,5100,10000,0,48000),[]);assert.deepEqual(feed(monitor,10100,15000,.03,48000),[]);
 });
-test('sustained near-silence warns conditionally once and does not spam a persistent quiet episode',()=>{
+test('sustained near-silence gives spaced reminders rather than going permanently silent',()=>{
   const monitor=new AudioQualityMonitor();monitor.reset(0);const warnings=feed(monitor,0,80000,0,48000);
-  assert.equal(warnings.length,1);assert.equal(warnings[0].kind,'quiet');assert.match(warnings[0].message,/If you’re speaking/);
+  assert.equal(warnings.length,4);assert.ok(warnings.every(warning=>warning.kind==='quiet'));assert.match(warnings[0].message,/If you’re speaking/);
 });
 test('a sustained relative level drop and near-maximum samples produce advisory warnings',()=>{
   const monitor=new AudioQualityMonitor();monitor.reset(0);feed(monitor,0,4000,.12,48000);
@@ -25,9 +25,9 @@ test('low or reduced reported sample rate warns, but unknown settings do not imp
   monitor.reset(0);assert.deepEqual(feed(monitor,0,5000,.03),[]);
   monitor.reset(0);feed(monitor,0,5000,.03,48000);assert.equal(feed(monitor,5100,8000,.03,24000)[0]?.kind,'input-format');
 });
-test('cooldown prevents adjacent alerts, and a recovered signal can warn about a later problem',()=>{
+test('different quality problems remain visible and a recovered signal can warn about a later problem',()=>{
   const monitor=new AudioQualityMonitor();monitor.reset(0);assert.equal(feed(monitor,0,10000,0,48000).length,1);
-  assert.deepEqual(feed(monitor,10100,15000,.999,48000),[]);
+  assert.equal(feed(monitor,10100,15000,.999,48000)[0]?.kind,'loud');
   feed(monitor,15100,60000,.03,48000);assert.equal(feed(monitor,60100,70000,0,48000).length,1);
 });
 test('a new resumed segment gets a fresh grace period and invalid diagnostic samples are ignored',()=>{
@@ -80,4 +80,17 @@ test('test popup and live diagnostic status reveal whether rendering and microph
   for(let i=0;i<=100;i++)f.alerts.sample(analyser,start+i*100);
   assert.match(f.status.textContent,/Live mic level/);assert.equal(f.level.value,-70);assert.equal(f.popup.hidden,false);
   f.alerts.sample({fftSize:32} as AnalyserNode,start+11000);assert.match(f.status.textContent,/analysis is unavailable/);f.alerts.setRecording(false);
+});
+
+test('each fresh drop rearms after one second of recovery in the same recording, even within the old cooldown',()=>{
+  const monitor=new AudioQualityMonitor();monitor.reset(0);feed(monitor,0,4000,.02,48000);
+  assert.equal(feed(monitor,4100,6500,.004,48000)[0]?.kind,'level-drop');
+  assert.deepEqual(feed(monitor,6600,7800,.02,48000),[]);
+  assert.equal(feed(monitor,7900,10400,.004,48000)[0]?.kind,'level-drop');
+  feed(monitor,10500,11800,.02,48000);
+  assert.equal(feed(monitor,11900,14400,.004,48000)[0]?.kind,'level-drop');
+});
+test('a stable low headset sample rate does not generate ongoing reminder popups',()=>{
+  const monitor=new AudioQualityMonitor();monitor.reset(0);
+  const warnings=feed(monitor,0,80000,.03,16000);assert.equal(warnings.length,1);assert.equal(warnings[0].kind,'input-format');
 });

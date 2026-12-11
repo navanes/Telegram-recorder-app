@@ -13,8 +13,8 @@ const warnings:Record<QualityKind,Omit<QualityWarning,'kind'>>={
 export class AudioQualityMonitor {
   private start=0;private previous=0;private baseline=0;private highRate=0;
   private evidence=new Map<QualityKind,number>();private healthy=new Map<QualityKind,number>();
-  private latched=new Set<QualityKind>();private lastWarning=-Infinity;private lastKind?:QualityKind;
-  reset(now:number){this.start=this.previous=now;this.baseline=this.highRate=0;this.evidence.clear();this.healthy.clear();this.latched.clear();this.lastWarning=-Infinity;this.lastKind=undefined;}
+  private warnedAt=new Map<QualityKind,number>();private latched=new Set<QualityKind>();private lastWarning=-Infinity;private lastKind?:QualityKind;
+  reset(now:number){this.start=this.previous=now;this.baseline=this.highRate=0;this.evidence.clear();this.healthy.clear();this.latched.clear();this.warnedAt.clear();this.lastWarning=-Infinity;this.lastKind=undefined;}
   sample(samples:Float32Array,now:number,input:InputInfo={}):QualityWarning|undefined{
     if(!samples.length||now<this.previous)return;
     const dt=Math.min(500,now-this.previous);this.previous=now;
@@ -37,15 +37,16 @@ export class AudioQualityMonitor {
       if(!conditions[kind]){
         this.evidence.set(kind,Math.max(0,(this.evidence.get(kind)??0)-dt*.5));
         if(!this.healthy.has(kind))this.healthy.set(kind,now);
-        if(now-this.healthy.get(kind)!>=3000)this.latched.delete(kind);
+        if(now-this.healthy.get(kind)!>=1000){this.latched.delete(kind);this.evidence.set(kind,0);}
         continue;
       }
       this.healthy.delete(kind);this.evidence.set(kind,Math.min(minimum[kind],(this.evidence.get(kind)??0)+dt));
     }
     for(const kind of ['loud','level-drop','quiet','input-format'] as const){
-      const blocked=now-this.lastWarning<10000&&!(this.lastKind==='input-format'&&kind!=='input-format');
-      if(!conditions[kind]||now-this.start<4000||(this.evidence.get(kind)??0)<minimum[kind]||this.latched.has(kind)||blocked)continue;
-      this.latched.add(kind);this.lastWarning=now;this.lastKind=kind;
+      const blocked=now-this.lastWarning<1500&&!(this.lastKind==='input-format'&&kind!=='input-format');
+      const reminder=kind!=='input-format'&&now-(this.warnedAt.get(kind)??-Infinity)>=20000;
+      if(!conditions[kind]||now-this.start<4000||(this.evidence.get(kind)??0)<minimum[kind]||(this.latched.has(kind)&&!reminder)||blocked)continue;
+      this.latched.add(kind);this.warnedAt.set(kind,now);this.lastWarning=now;this.lastKind=kind;
       return {kind,...warnings[kind]};
     }
   }
