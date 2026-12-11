@@ -8,6 +8,7 @@ interface Elements {
   expand: HTMLButtonElement;
   seek: HTMLInputElement;
   time: HTMLElement;
+  playhead?:HTMLElement;
   notice(message: string): void;
   frames?: { request(callback: FrameRequestCallback): number; cancel(id: number): void };
 }
@@ -38,6 +39,7 @@ export function setupPlayer(elements: Elements) {
     const duration=knownDuration();
     elements.seek.max=String(duration);
     if(!scrubbing)elements.seek.value=String(Math.min(media.currentTime||0,duration));
+    if(elements.playhead)elements.playhead.style.left=`${duration?Math.max(0,Math.min(100,(media.currentTime||0)/duration*100)):0}%`;
     elements.seek.disabled=disabled||!duration;
     elements.play.disabled=disabled||!media.getAttribute('src');
     elements.expand.disabled=disabled||!media.getAttribute('src');

@@ -4,6 +4,7 @@ import {setupPlayer} from './player';
 
 class Element extends EventTarget {
   textContent='';disabled=false;hidden=false;value='0';max='0';onclick:(()=>void)|null=null;oninput:(()=>void)|null=null;
+  style={left:''};
   attributes=new Map<string,string>();classes=new Set<string>();
   classList={toggle:(name:string,on:boolean)=>on?this.classes.add(name):this.classes.delete(name)};
   setAttribute(k:string,v:string){this.attributes.set(k,v);}getAttribute(k:string){return this.attributes.get(k)??null;}removeAttribute(k:string){this.attributes.delete(k);}
@@ -17,9 +18,9 @@ class Media extends Element {
   load(){this.dispatchEvent(new Event('loadedmetadata'));}
 }
 function fixture(frames?:{request(callback:FrameRequestCallback):number;cancel(id:number):void}){
-  const root=new Element(),audio=new Media(),video=new Media(),play=new Element(),expand=new Element(),seek=new Element(),time=new Element();
-  const player=setupPlayer({root:root as unknown as HTMLElement,audio:audio as unknown as HTMLAudioElement,video:video as unknown as HTMLVideoElement,play:play as unknown as HTMLButtonElement,expand:expand as unknown as HTMLButtonElement,seek:seek as unknown as HTMLInputElement,time:time as unknown as HTMLElement,notice:()=>{},frames});
-  return {player,root,audio,video,play,expand,seek,time};
+  const root=new Element(),audio=new Media(),video=new Media(),play=new Element(),expand=new Element(),seek=new Element(),time=new Element(),playhead=new Element();
+  const player=setupPlayer({root:root as unknown as HTMLElement,audio:audio as unknown as HTMLAudioElement,video:video as unknown as HTMLVideoElement,play:play as unknown as HTMLButtonElement,expand:expand as unknown as HTMLButtonElement,seek:seek as unknown as HTMLInputElement,time:time as unknown as HTMLElement,playhead:playhead as unknown as HTMLElement,notice:()=>{},frames});
+  return {player,root,audio,video,play,expand,seek,time,playhead};
 }
 test('voice uses audio and inline expansion keeps the same player and recording mounted',()=>{
   const f=fixture();f.player.setSource('blob:test',false);
@@ -63,4 +64,8 @@ test('finite metadata takes precedence and pointer dragging is not overwritten b
   f.seek.dispatchEvent(new Event('pointerdown'));f.seek.value='20';f.video.currentTime=8;f.video.dispatchEvent(new Event('timeupdate'));
   assert.equal(f.seek.value,'20');f.seek.oninput!();assert.equal(f.video.currentTime,20);
   f.seek.dispatchEvent(new Event('pointerup'));f.player.clear();assert.equal(f.play.disabled,true);
+});
+
+test('waveform playhead follows playback and seeking rather than a separate visible bar',()=>{
+ const f=fixture();f.player.setSource('blob:audio',false,30);f.audio.currentTime=15;f.audio.dispatchEvent(new Event('timeupdate'));assert.equal(f.playhead.style.left,'50%');f.seek.value='24';f.seek.oninput!();assert.equal(f.audio.currentTime,24);assert.equal(f.playhead.style.left,'80%');
 });
