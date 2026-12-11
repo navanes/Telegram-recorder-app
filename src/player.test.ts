@@ -11,16 +11,16 @@ class Element extends EventTarget {
   requestFullscreen(){throw new Error('Native fullscreen must not be used');}
 }
 class Media extends Element {
-  controls=true;paused=true;duration=30;currentTime=0;
+  controls=true;paused=true;duration=30;currentTime=0;playbackRate=1;preservesPitch=false;
   set src(url:string){this.setAttribute('src',url);}
   pause(){this.paused=true;this.dispatchEvent(new Event('pause'));}
   async play(){this.paused=false;this.dispatchEvent(new Event('play'));}
   load(){this.dispatchEvent(new Event('loadedmetadata'));}
 }
 function fixture(frames?:{request(callback:FrameRequestCallback):number;cancel(id:number):void}){
-  const root=new Element(),audio=new Media(),video=new Media(),play=new Element(),expand=new Element(),seek=new Element(),time=new Element(),playhead=new Element();
-  const player=setupPlayer({root:root as unknown as HTMLElement,audio:audio as unknown as HTMLAudioElement,video:video as unknown as HTMLVideoElement,play:play as unknown as HTMLButtonElement,expand:expand as unknown as HTMLButtonElement,seek:seek as unknown as HTMLInputElement,time:time as unknown as HTMLElement,playhead:playhead as unknown as HTMLElement,notice:()=>{},frames});
-  return {player,root,audio,video,play,expand,seek,time,playhead};
+  const root=new Element(),audio=new Media(),video=new Media(),play=new Element(),expand=new Element(),seek=new Element(),time=new Element(),playhead=new Element(),speed=new Element();
+  const player=setupPlayer({root:root as unknown as HTMLElement,audio:audio as unknown as HTMLAudioElement,video:video as unknown as HTMLVideoElement,play:play as unknown as HTMLButtonElement,expand:expand as unknown as HTMLButtonElement,seek:seek as unknown as HTMLInputElement,time:time as unknown as HTMLElement,playhead:playhead as unknown as HTMLElement,speed:speed as unknown as HTMLButtonElement,notice:()=>{},frames});
+  return {player,root,audio,video,play,expand,seek,time,playhead,speed};
 }
 test('voice uses audio and inline expansion keeps the same player and recording mounted',()=>{
   const f=fixture();f.player.setSource('blob:test',false);
@@ -69,3 +69,14 @@ test('finite metadata takes precedence and pointer dragging is not overwritten b
 test('waveform playhead follows playback and seeking rather than a separate visible bar',()=>{
  const f=fixture();f.player.setSource('blob:audio',false,30);f.audio.currentTime=15;f.audio.dispatchEvent(new Event('timeupdate'));assert.equal(f.playhead.style.left,'50%');f.seek.value='24';f.seek.oninput!();assert.equal(f.audio.currentTime,24);assert.equal(f.playhead.style.left,'80%');
 });
+
+ test('voice speed cycles through 1, 1.5 and 2 without changing position; survives edits and resets for video',()=>{
+  const f=fixture();f.player.setSource('blob:voice',false);f.audio.currentTime=8;
+  f.speed.onclick!();assert.equal(f.audio.playbackRate,1.5);assert.equal(f.audio.currentTime,8);assert.equal(f.audio.preservesPitch,true);
+  f.speed.onclick!();assert.equal(f.audio.playbackRate,2);
+  f.player.setSource('blob:edited',false);assert.equal(f.audio.playbackRate,2);
+  f.player.setDisabled(true);f.speed.onclick!();assert.equal(f.audio.playbackRate,2);assert.equal(f.speed.disabled,true);
+  f.player.setDisabled(false);f.player.setSource('blob:video',true);assert.equal(f.speed.hidden,true);assert.equal(f.video.playbackRate,1);
+  f.player.setSource('blob:voice',false);f.speed.onclick!();assert.equal(f.audio.playbackRate,1);
+  f.speed.onclick!();f.player.clear();assert.equal(f.audio.playbackRate,1);assert.equal(f.speed.disabled,true);
+ });
