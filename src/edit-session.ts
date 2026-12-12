@@ -15,3 +15,8 @@ export function replayEdits(ctx:BaseAudioContext,original:AudioBuffer,edits:Appl
   }
   return result;
 }
+
+// Effects retain duration, so removing them leaves every other edit range valid.
+export function withoutVoiceEffects(edits:AppliedEdit[]):AppliedEdit[]{
+ return edits.filter(edit=>!edit.kind.startsWith('fx-'));
+}

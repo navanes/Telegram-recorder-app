@@ -1,10 +1,10 @@
-export const VOICE_EFFECTS={helium:'Chipmunk / Helium',deep:'Deep voice',villain:'Villain',monster:'Monster / Demon'} as const;
+export const VOICE_EFFECTS={playful:'Playful / Bright',helium:'Chipmunk / Helium',deep:'Deep voice',villain:'Villain',monster:'Monster / Demon'} as const;
 export type VoiceEffect=keyof typeof VOICE_EFFECTS;
 export function isVoiceEffect(value:string):value is VoiceEffect{return Object.hasOwn(VOICE_EFFECTS,value);}
 // Windowed granular pitch shift: fixed output length keeps existing edit times.
 // Overlapping Hann grains soften joins; character presets add modest coloration.
 export function voiceEffectSamples(input:Float32Array,rate:number,effect:VoiceEffect):Float32Array{
- const ratio={helium:1.65,deep:.75,villain:.7,monster:.58}[effect];
+ const ratio={playful:1.25,helium:1.65,deep:.75,villain:.7,monster:.58}[effect];
  const size=Math.max(32,Math.round(rate*.06)),hop=Math.max(1,Math.floor(size/4));
  const out=new Float32Array(input.length),weights=new Float32Array(input.length);
  for(let start=-size+hop;start<input.length;start+=hop){

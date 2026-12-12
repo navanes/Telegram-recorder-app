@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {VOICE_EFFECTS,voiceEffectSamples} from './voice-effects';
 import {editBuffer} from './audio';
-import {replayEdits} from './edit-session';
+import {replayEdits,withoutVoiceEffects} from './edit-session';
 import {editorSnapshot,isEditorDraft} from './draft';
 const rate=16000;
 const source=Float32Array.from({length:rate},(_,i)=>.3*Math.sin(2*Math.PI*440*i/rate));
@@ -13,7 +13,7 @@ test('effects alter pitch with fixed duration, bounded output and unchanged sour
  const original=source.slice();
  for(const effect of Object.keys(VOICE_EFFECTS) as (keyof typeof VOICE_EFFECTS)[]){
   const out=voiceEffectSamples(source,rate,effect);assert.equal(out.length,source.length);assert.ok(out.every(x=>Number.isFinite(x)&&Math.abs(x)<=1));assert.notDeepEqual(out,source);
-  if(effect==='helium')assert.ok(crossings(out)>crossings(source)*1.4);else assert.ok(crossings(out)<crossings(source)*.9);
+  if(effect==='playful')assert.ok(crossings(out)>crossings(source)*1.1&&crossings(out)<crossings(source)*1.4);else if(effect==='helium')assert.ok(crossings(out)>crossings(source)*1.4);else assert.ok(crossings(out)<crossings(source)*.9);
  }
  assert.deepEqual(source,original);
 });
@@ -28,4 +28,11 @@ test('effects replay, undo and survive saved editor validation with later mute b
  assert.equal(replayEdits(ctx,original,[]),original);
  const draft=editorSnapshot({original:new Blob(['original']),output:new Blob(['effect']),history:[effect],selection:{start:0,end:0},caption:'',partialExport:false,activeAction:'fx-helium'});
  assert.ok(isEditorDraft(draft));assert.equal(isEditorDraft({...draft,history:[{...effect,kind:'fx-unknown'}]}),false);
+});
+
+test('revert removes stacked voice effects while preserving trims, mutes and beep output exactly',()=>{
+ const original=make(source);
+ const edits=[{kind:'fx-playful' as const,range:{start:0,end:1}},{kind:'trim' as const,range:{start:.1,end:.9}},{kind:'mute' as const,range:{start:.2,end:.3}},{kind:'fx-monster' as const,range:{start:0,end:.8}},{kind:'beep' as const,range:{start:.4,end:.5}}];
+ const next=withoutVoiceEffects(edits);assert.deepEqual(next.map(e=>e.kind),['trim','mute','beep']);assert.equal(edits.length,5);
+ assert.deepEqual(replayEdits(ctx,original,next).getChannelData(0),replayEdits(ctx,original,[edits[1],edits[2],edits[4]]).getChannelData(0));
 });
