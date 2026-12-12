@@ -1,10 +1,12 @@
-import {voiceEffectSamples,isVoiceEffect,type VoiceEffect} from './voice-effects';
+import {legacyVoiceEffectSamples,isLegacyVoiceEffect,type LegacyVoiceEffect} from './legacy-voice-effects';
+import type {VoiceEffect} from './voice-effects';
 import {denoiseSamples} from './denoise';
-export type Edit = 'delete' | 'mute' | 'beep' | 'denoise' | 'trim' | `fx-${VoiceEffect}`;
+export type Edit = 'delete' | 'mute' | 'beep' | 'denoise' | 'trim' | `fx-${VoiceEffect | LegacyVoiceEffect}`;
 export function editSamples(input: Float32Array, rate: number, start: number, end: number, kind: Edit): Float32Array {
-  if(kind.startsWith('fx-')&&isVoiceEffect(kind.slice(3))){
+  if(kind.startsWith('fx-')&&!isLegacyVoiceEffect(kind.slice(3)))throw new Error('This voice effect needs the offline WASM renderer.');
+  if(kind.startsWith('fx-')&&isLegacyVoiceEffect(kind.slice(3))){
     const a=Math.max(0,Math.round(start*rate)),b=Math.min(input.length,Math.round(end*rate));
-    const out=input.slice();out.set(voiceEffectSamples(input.slice(a,b),rate,kind.slice(3) as VoiceEffect),a);return out;
+    const out=input.slice();out.set(legacyVoiceEffectSamples(input.slice(a,b),rate,kind.slice(3) as LegacyVoiceEffect),a);return out;
   }
   if(kind==='denoise')return denoiseSamples(input,rate,start,end);
   const a = Math.max(0, Math.min(input.length, Math.round(start * rate)));

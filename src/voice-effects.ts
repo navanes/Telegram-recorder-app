@@ -1,20 +1,16 @@
-import {shiftSpeechPitch} from './pitch-shift';
-export const VOICE_EFFECTS={playful:'Playful / Bright',helium:'Chipmunk / Helium',deep:'Deep voice',villain:'Villain',monster:'Monster / Demon'} as const;
+import {LEGACY_VOICE_EFFECTS,isLegacyVoiceEffect} from './legacy-voice-effects';
+export const VOICE_EFFECTS={trickster:'Trickster',wacky:'Wacky','villain-v2':'Villain (Deep Voice)'} as const;
 export type VoiceEffect=keyof typeof VOICE_EFFECTS;
+export const EFFECT_SETTINGS={
+ trickster:{semitones:2.4,formants:1.1,bassDb:0},
+ wacky:{semitones:2,formants:1.6,bassDb:0},
+ 'villain-v2':{semitones:-5,formants:-2.5,bassDb:2},
+} as const;
 export function isVoiceEffect(value:string):value is VoiceEffect{return Object.hasOwn(VOICE_EFFECTS,value);}
-// Pitch-synchronous speech processing avoids the old fixed-grain doubling.
-export function voiceEffectSamples(input:Float32Array,rate:number,effect:VoiceEffect):Float32Array{
- const ratio={playful:1.25,helium:1.5,deep:.75,villain:.7,monster:.58}[effect];
- const out=shiftSpeechPitch(input,rate,ratio);
- let low=0;const alpha=1-Math.exp(-2*Math.PI*1800/rate);
- for(let i=0;i<out.length;i++){
-  let value=out[i];
-  if(effect==='villain'||effect==='monster'){
-   low+=alpha*(value-low);value=low;
-   if(effect==='villain')value*=.85+.15*Math.sin(2*Math.PI*35*i/rate);
-   else value=Math.tanh(value*2)*.7*(.8+.2*Math.sin(2*Math.PI*28*i/rate));
-  }
-  out[i]=Math.max(-1,Math.min(1,value));
- }
- return out;
+export function isStoredVoiceEffect(value:string){return isVoiceEffect(value)||isLegacyVoiceEffect(value);}
+export function voiceEffectLabel(value:string){return isVoiceEffect(value)?VOICE_EFFECTS[value]:isLegacyVoiceEffect(value)?`${LEGACY_VOICE_EFFECTS[value]} (previous version)`:'Voice effect';}
+export function effectPitch(effect:VoiceEffect,time:number){
+ const base=EFFECT_SETTINGS[effect].semitones;
+ // Slow cartoon inflection plus restrained vibrato, never random jitter.
+ return effect==='wacky'?base+.55*Math.sin(2*Math.PI*.8*time)+.12*Math.sin(2*Math.PI*4.8*time):base;
 }

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {VOICE_EFFECTS,voiceEffectSamples} from './voice-effects';
+import {LEGACY_VOICE_EFFECTS as VOICE_EFFECTS,legacyVoiceEffectSamples as voiceEffectSamples} from './legacy-voice-effects';
 import {editBuffer} from './audio';
 import {replayEdits,withoutVoiceEffects} from './edit-session';
 import {editorSnapshot,isEditorDraft} from './draft';
