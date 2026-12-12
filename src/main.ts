@@ -1,4 +1,5 @@
 import './style.css';
+import {renderVoiceEffect} from './voice-effect-client';
 import {VOICE_EFFECTS,isVoiceEffect,type VoiceEffect} from './voice-effects';
 import {restoreSavedPreview} from './saved-preview';
 import {removeHistoryEdit,timelineMarks} from './edit-timeline';
@@ -247,7 +248,7 @@ async function edit(kind:Edit){
     const selected={start:a,end:b};const beforeCleanup=kind==='denoise'?buffer:undefined;
     player.media.pause();
     if(kind==='delete'&&b-a>=buffer.duration-.001&&!confirm('Delete the selected section, which covers almost the entire recording?'))return;
-    busy=true;controls();if(kind==='denoise'){$('cleanupStatus').textContent='Cleaning audio on this device…';message('Cleaning background noise locally. Keep the Mini App open.');}const next=kind==='denoise'?await cleanAudio(context(),buffer,a,b):editBuffer(context(),buffer,a,b,kind);
+    busy=true;controls();if(kind==='denoise'){$('cleanupStatus').textContent='Cleaning audio on this device…';message('Cleaning background noise locally. Keep the Mini App open.');}const next=kind.startsWith('fx-')?await renderVoiceEffect(context(),buffer,kind.slice(3) as VoiceEffect):kind==='denoise'?await cleanAudio(context(),buffer,a,b):editBuffer(context(),buffer,a,b,kind);
     const blob=mode==='audio'?wav(next):await renderVideo(next);
     history.push({kind,range:selected});activeAction=kind;buffer=next;setOutput(blob);
     ranges(rangeAfterEdit(selected,kind,next.duration));
@@ -273,11 +274,11 @@ $('previewEffect').onclick=async()=>{
  try{
   const effect=selectedVoiceEffect();$('effectStatus').textContent='Preparing preview…';
   await new Promise(resolve=>setTimeout(resolve,0));
-  const next=editBuffer(context(),buffer,0,buffer.duration,`fx-${effect}`);
+  const next=await renderVoiceEffect(context(),buffer,effect);
   comparingOriginal=false;refreshCleanupState();
   effectPreviewURL=URL.createObjectURL(wav(next));player.setSource(effectPreviewURL,false,next.duration);
   $('effectStatus').textContent=`PREVIEW ONLY: ${VOICE_EFFECTS[effect]}. Tap Play. Save and Send still use the current recording until Apply effect.`;
- }catch(e){message(error(e));}finally{busy=false;controls();}
+ }catch(e){if(output)setOutput(output);message(error(e));}finally{busy=false;controls();}
 };
 $('stopEffectPreview').onclick=()=>{if(!output||busy)return;setOutput(output);draw();controls();};
 $('voiceEffect').onchange=()=>{if(effectPreviewURL&&output)setOutput(output);};

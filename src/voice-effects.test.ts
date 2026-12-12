@@ -13,7 +13,10 @@ test('effects alter pitch with fixed duration, bounded output and unchanged sour
  const original=source.slice();
  for(const effect of Object.keys(VOICE_EFFECTS) as (keyof typeof VOICE_EFFECTS)[]){
   const out=voiceEffectSamples(source,rate,effect);assert.equal(out.length,source.length);assert.ok(out.every(x=>Number.isFinite(x)&&Math.abs(x)<=1));assert.notDeepEqual(out,source);
-  if(effect==='playful')assert.ok(crossings(out)>crossings(source)*1.1&&crossings(out)<crossings(source)*1.4);else if(effect==='helium')assert.ok(crossings(out)>crossings(source)*1.4);else assert.ok(crossings(out)<crossings(source)*.9);
+  if(effect==='playful')assert.ok(crossings(out)>crossings(source)*1.1&&crossings(out)<crossings(source)*1.4);else if(effect==='helium')assert.ok(crossings(out)>crossings(source)*1.4);else if(effect!=='monster')assert.ok(crossings(out)<crossings(source)*.9);else {
+   let best=0,frequency=0;for(let hz=200;hz<=500;hz++){let re=0,im=0;for(let i=2000;i<12000;i++){re+=out[i]*Math.cos(2*Math.PI*hz*i/rate);im+=out[i]*Math.sin(2*Math.PI*hz*i/rate);}const power=re*re+im*im;if(power>best){best=power;frequency=hz;}}
+   assert.ok(frequency>230&&frequency<280,`Monster fundamental ${frequency} Hz`);
+  }
  }
  assert.deepEqual(source,original);
 });
@@ -35,4 +38,14 @@ test('revert removes stacked voice effects while preserving trims, mutes and bee
  const edits=[{kind:'fx-playful' as const,range:{start:0,end:1}},{kind:'trim' as const,range:{start:.1,end:.9}},{kind:'mute' as const,range:{start:.2,end:.3}},{kind:'fx-monster' as const,range:{start:0,end:.8}},{kind:'beep' as const,range:{start:.4,end:.5}}];
  const next=withoutVoiceEffects(edits);assert.deepEqual(next.map(e=>e.kind),['trim','mute','beep']);assert.equal(edits.length,5);
  assert.deepEqual(replayEdits(ctx,original,next).getChannelData(0),replayEdits(ctx,original,[edits[1],edits[2],edits[4]]).getChannelData(0));
+});
+
+test('high voice effects preserve isolated transients without echo copies and leave silent tails silent',()=>{
+ const impulse=new Float32Array(rate);impulse[rate/2]=.7;
+ for(const effect of ['playful','helium'] as const){
+  assert.deepEqual(voiceEffectSamples(impulse,rate,effect),impulse);
+  const speech=new Float32Array(rate*2);speech.set(source);
+  const out=voiceEffectSamples(speech,rate,effect);
+  assert.ok(out.slice(rate+Math.round(rate*.1)).every(x=>x===0));
+ }
 });
